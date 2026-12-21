@@ -1,0 +1,87 @@
+# Key numbers shown on Analysis cards. Counts/statistics only; no interpretation.
+# rel_glob is matched under the session directory with list.files.
+
+modules:
+  M01_distribution:
+    - id: region_share
+      label: variant counts by region
+      rel_glob: "**/M01_pie_data_cleaned.csv"
+      op: top_pct
+      group_column: region_type
+      value_column: variant_count
+      top_n: 3
+      unit_note: "variant counts, not unique sites"
+  M02_comparative:
+    - id: dual_factor_tests
+      label: two-factor tests
+      display: "{value} two-factor tests"
+      rel_glob: "**/M02_dual_factor_summary.csv"
+      op: n_distinct
+      column: analysis_factor
+    - id: dual_factor_sig
+      label: significant two-factor effects
+      display: "{value} significant"
+      rel_glob: "**/M02_comparative_report_all_dual_factor.txt"
+      op: parse_dual_significant
+    - id: single_factor_p
+      label: single-factor tests
+      rel_glob: "**/M02_comparative_report_all_single_factor.txt"
+      op: parse_factor_pvalues
+      fallback_glob: "**/M02_single_factor_summary.csv"
+      fallback_op: factor_level_counts
+      group_column: analysis_factor
+      level_column: level
+  M03_hotspot:
+    - id: n_candidate_genes
+      label: candidate genes
+      display: "{value} candidate genes"
+      rel_glob: "**/M03_candidate_hotspots.csv"
+      op: n_distinct
+      column: gene
+    - id: n_shared_candidates
+      label: shared
+      display: "{value} shared"
+      rel_glob: "**/M03_core_shared_hotspots.csv"
+      op: n_distinct
+      column: gene
+    - id: n_private_candidates
+      label: in one species
+      display: "{value} in one species"
+      rel_glob: "**/M03_private_hotspots.csv"
+      op: n_distinct
+      column: gene
+  M04_igs_hotspot:
+    - id: n_candidate_poigs
+      label: candidate spacers
+      display: "{value} candidate spacers"
+      rel_glob: "**/M04_candidate_poigs_hotspots.csv"
+      op: n_distinct
+      column: poiGS_ID
+    - id: n_shared_poigs
+      label: shared
+      display: "{value} shared"
+      rel_glob: "**/M04_core_shared_poigs_hotspots.csv"
+      op: n_distinct
+      column: poiGS_ID
+    - id: n_core_final
+      label: core spacers
+      display: "{value} core spacers"
+      rel_glob: "**/M04_core_shared_hotspots_final.csv"
+      op: n_distinct
+      column: poiGS_ID
+  M05_hotspot_ideogram:
+    - id: n_markers
+      label: markers
+      display: "{value} markers"
+      rel_glob: "**/M05_hotspot_markers.csv"
+      op: n_rows
+    - id: n_heatmap_regions
+      label: heatmap regions
+      display: "{value} heatmap regions"
+      rel_glob: "**/M05_hotspot_heatmap.csv"
+      op: n_rows
+    - id: n_sorted_markers
+      label: sorted markers
+      display: "{value} sorted markers"
+      rel_glob: "**/M05_hotspot_markers_sorted.csv"
+      op: n_rows

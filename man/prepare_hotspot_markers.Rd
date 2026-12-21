@@ -24,14 +24,14 @@ prepare_hotspot_markers(
 Data frame in RIdeogram marker format
 }
 \description{
-Combines CDS and poiGS hotspot data into RIdeogram marker format
-with color gradients to represent species sharing degree.
+Combines CDS and poiGS hotspot data into RIdeogram marker format.
+Markers use the solid CDS / IGS region colour; sharing degree is reported
+in \code{num_species_shared}, not encoded by colour.
 
 Color and shape:
 \itemize{
 \item Color format: Pure 6-digit hex (no # prefix, no alpha) for RIdeogram compatibility
-\item Color gradient: Light→Dark based on species sharing degree
-\item Shape: circle only (simplified from box/circle system)
+\item Shape: circle only
 }
 }
 \keyword{internal}

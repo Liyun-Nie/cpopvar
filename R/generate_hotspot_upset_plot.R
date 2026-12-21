@@ -38,11 +38,7 @@ generate_hotspot_upset_plot <- function(candidate_hotspots, config, task_params 
     }, error = function(e) {
       log_message(sprintf("UpSet plot colors not found, using defaults: %s", e$message), level = "warning")
       # Fallback colors for UpSet plot
-      list(
-        sets_bar_color = "#2E86AB",
-        main_bar_color = "#F18F01", 
-        matrix_dot_color = "#DC3545"
-      )
+      get_color_palette(list(), "upset")
     })
     
     # Get parameters
@@ -270,9 +266,9 @@ generate_hotspot_upset_plot <- function(candidate_hotspots, config, task_params 
         order.by = "freq",  # Order by intersection size (number of features) - bars sorted by height for readability
         decreasing = TRUE,  # Show largest intersections first (tallest bars first)
         sets = reversed_species,  # Use verified, non-empty character vector
-        sets.bar.color = plot_colors[["sets_bar_color"]],
-        main.bar.color = plot_colors[["main_bar_color"]],
-        matrix.color = plot_colors[["matrix_dot_color"]],
+        sets.bar.color = palette_field_or(plot_colors, "sets_bar_color", cpop_style(config)$accent),
+        main.bar.color = palette_field_or(plot_colors, "main_bar_color", unname(cpop_style(config)$class[["INDEL"]])),
+        matrix.color = palette_field_or(plot_colors, "matrix_dot_color", unname(cpop_style(config)$class[["SNP"]])),
         sets.x.label = "Number of Hotspot Genes per Species",
         mainbar.y.label = "Number of Shared Hotspot Genes",
         text.scale = c(1.3, 1.3, 1, 1, 2, 1.3),
@@ -291,6 +287,12 @@ generate_hotspot_upset_plot <- function(candidate_hotspots, config, task_params 
         grDevices::dev.off(which = opened_device)
       }
     })
+    if (isTRUE(draw_to_file)) {
+      cpop_save_png_copy(
+        output_path, width, height,
+        draw = function() print(upset_plot, newpage = FALSE)
+      )
+    }
     
     # Calculate sharing statistics using robust base R approach
     # Using rowSums instead of c_across for better reliability with numeric matrices

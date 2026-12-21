@@ -1,3 +1,4 @@
+# Add the version DOI of this release when it is minted: <v1.0.0 DOI: to be added on release>
 bibentry(
   bibtype = "Manual",
   title = "cpopvar: Chloroplast Population Variation Analysis",

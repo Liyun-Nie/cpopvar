@@ -109,13 +109,12 @@ generate_enhanced_pie_matrix <- function(data, config, task_params) {
       ) %>%
       dplyr::ungroup()
     
-    # For zero-total combinations, create a single "No Data" slice for visualization
+    # Empty pies are drawn as one neutral full circle; `percentage` keeps the true 0.
     pie_summary <- pie_summary %>%
       dplyr::group_by(species, var_type) %>%
       dplyr::mutate(
-        # If all percentages are 0 for this pie, make the first region 100% for visualization
-        percentage = ifelse(total_count_in_pie == 0 & dplyr::row_number() == 1, 100, 
-                                 ifelse(total_count_in_pie == 0 & dplyr::row_number() > 1, 0, percentage))
+        plot_pct = ifelse(total_count_in_pie == 0, ifelse(dplyr::row_number() == 1, 100, 0), percentage),
+        fill_key = ifelse(total_count_in_pie == 0, "n = 0", as.character(region))
       ) %>%
       dplyr::ungroup()
     
@@ -132,13 +131,14 @@ generate_enhanced_pie_matrix <- function(data, config, task_params) {
     
     # Get consistent colors for regions from the central manager
     region_colors <- get_color_palette(config, "region_type", levels(pie_summary$region))
+    pie_fill_colors <- c(region_colors, "n = 0" = cpop_style(config)$neutral$empty)
     
     # Create the label text to show percentages instead of counts
     pie_summary <- pie_summary %>%
       dplyr::group_by(species, var_type) %>%
       dplyr::mutate(
         label_text = dplyr::case_when(
-          total_count_in_pie == 0 & dplyr::row_number() == 1 ~ "No Data",  # Show "No Data" for empty pies
+          total_count_in_pie == 0 & dplyr::row_number() == 1 ~ "n = 0",
           total_count_in_pie == 0 ~ "",  # Hide labels for other slices of empty pies
           percentage >= 5 ~ paste0(round(percentage), "%"),  # Show percentage for significant slices (>5%)
           TRUE ~ ""  # Hide labels for small slices
@@ -149,7 +149,7 @@ generate_enhanced_pie_matrix <- function(data, config, task_params) {
     # Create the pie matrix using ggplot with polar coordinates
     # 4x17 layout: rows = variant types, columns = species, fill = region
     # Use percentage for y to ensure each pie is a complete circle
-    pie_matrix_plot <- ggplot2::ggplot(pie_summary, ggplot2::aes(x = "", y = percentage, fill = region)) +
+    pie_matrix_plot <- ggplot2::ggplot(pie_summary, ggplot2::aes(x = "", y = plot_pct, fill = fill_key)) +
       ggplot2::geom_bar(stat = "identity", width = 1, color = geom_defaults$bar_color, linewidth = geom_defaults$bar_linewidth) +
       # Add text labels showing count values
       ggplot2::geom_text(ggplot2::aes(label = label_text), 
@@ -162,12 +162,7 @@ generate_enhanced_pie_matrix <- function(data, config, task_params) {
                             var_type = c("snp" = "SNP", "INDEL" = "INDEL", "complex" = "Complex", "mnp" = "MNP"),
                             species = function(x) gsub("_", " ", x)
                           )) +
-      ggplot2::scale_fill_manual(values = region_colors, name = "Region") +
-      ggplot2::labs(
-        title = "Region Distribution Matrix: 4 Variant Types x 17 Species",
-        subtitle = "Pie charts show region composition (CDS, IGS, intron) within each variant type-species combination",
-        caption = "Colors represent genomic regions; percentages show relative distribution per region"
-      ) +
+      ggplot2::scale_fill_manual(values = pie_fill_colors, breaks = names(region_colors), name = "Region") +
       ggplot2::theme_minimal() +
       ggplot2::theme(
         # Remove axis elements for clean pie charts
@@ -311,9 +306,18 @@ generate_enhanced_pie_matrix <- function(data, config, task_params) {
       composite_design = TRUE
     )
     
+    composition_table <- pie_summary %>%
+      dplyr::mutate(
+        region_type = as.character(.data$region),
+        n = as.numeric(.data$count),
+        pct = as.numeric(.data$percentage)
+      ) %>%
+      dplyr::select(species, region_type, var_type, n, pct)
+
     return(list(
       plot = combined_plot,
       data = pie_summary,
+      composition_table = as.data.frame(composition_table),
       statistics = matrix_stats,
       metadata = metadata
     ))

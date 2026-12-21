@@ -5,7 +5,7 @@ utils::globalVariables(c(
   "is_potential_hotspot", "num_species", "mean_frequency", "gene_category",
   "functional_group", "gene_name", "gene_length", "cds_length", "total_variants",
   "Species", "Gene", "Type", "Minimum", "Maximum", "Length", "Intervals",
-  "Name", "Region_Name", "Region_Type", "Start", "End",
+  "Name", "Region_Name", "Region_Type", "Start", "End", "poigs_key",
   "zero_pattern", "count", "variable", "frequency", "snp", "INDEL", "total_sites",
   "snp_indel_ratio", "indel_sequence", "indel_type", "ref_allele", "alt_allele",
   "ref_length", "alt_length", "copy_count", "copy_index", "special_handling",
@@ -50,5 +50,7 @@ utils::globalVariables(c(
   "total_count", "total_count_in_pie", "total_genome_length", "total_length",
   "total_region_length", "total_samples_at_site", "total_variant_count",
   "unfiltered_variants", "unfiltered_variants_ira_only", "value", "variance",
-  "variant_class", "variants_in_gaps"
+  "variant_class", "variants_in_gaps",
+  "spearman_p_fdr", "plot_pct", "fill_key", "n", "pct", "y", "x_null",
+  "probability", "x_obs", "statistic", "K_l", "T_l", "locus_display"
 ))

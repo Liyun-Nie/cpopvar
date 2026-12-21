@@ -43,7 +43,7 @@
 #' 1. Groups mutations by Species + Gene + Region_type
 #' 2. Counts mutations per gene 
 #' 3. Calculates normalized frequency per gene: (count / gene_length) * 1000
-#' 4. Creates gene × species frequency matrix for proper statistical analysis
+#' 4. Creates gene x species frequency matrix for proper statistical analysis
 #'
 #' @param mutation_data Raw mutation site data (each row = one mutation)
 #' @param gene_lengths_data CDS lengths data with columns: Species, Gene, CDS_length

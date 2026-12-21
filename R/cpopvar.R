@@ -1,4 +1,4 @@
-#' @importFrom stats as.dist binom.test density end hclust median sd quantile mad pnorm pchisq phyper start TukeyHSD aov kruskal.test shapiro.test as.formula cor cor.test dbinom fisher.test formula frequency p.adjust pairwise.wilcox.test prcomp reorder runif setNames var wilcox.test
+#' @importFrom stats as.dist binom.test density end hclust median sd quantile mad pnorm pchisq start TukeyHSD aov kruskal.test na.omit shapiro.test as.formula cor cor.test dbinom fisher.test formula frequency p.adjust pairwise.wilcox.test prcomp reorder runif setNames var wilcox.test
 #' @importFrom grDevices col2rgb colorRampPalette rainbow rgb
 #' @importFrom utils capture.output head installed.packages read.csv read.table str tail write.csv write.table
 NULL
@@ -32,7 +32,8 @@ run_analysis <- function(config = NULL, session_id = NULL, output_dir = getwd(),
 
   loaded <- load_cpopvar_config_input(config)
   validation <- validate_cpopvar_config(loaded$data, error = TRUE)
-  config_data <- unclass(validation$config)
+  config_data <- fill_task_parameter_defaults(unclass(validation$config))
+  config_data <- apply_generate_report_switch(config_data)
 
   output_dir <- normalizePath(output_dir, mustWork = FALSE)
   previous_output_dir <- getOption("cpopvar.output_dir", NULL)
@@ -116,4 +117,49 @@ run_analysis <- function(config = NULL, session_id = NULL, output_dir = getwd(),
 
   # --- Step 6: Return session path ---
   invisible(session_paths$base)
+}
+
+#' Honour `output_settings.generate_report`
+#'
+#' When the switch is `TRUE` and the task list has no `reporting` entry, a
+#' `reporting` task is appended at the end. A `reporting` entry that is listed
+#' explicitly (enabled or not) is left alone.
+#'
+#' @param config_data Configuration list.
+#' @return `config_data`, with a `reporting` task appended when requested.
+#' @keywords internal
+apply_generate_report_switch <- function(config_data) {
+  if (!isTRUE(config_data$output_settings$generate_report)) {
+    return(config_data)
+  }
+  tasks <- config_data$analysis_tasks
+  if (is.null(tasks) || is.null(names(tasks))) {
+    return(config_data)
+  }
+  canonical <- vapply(names(tasks), canonical_cpopvar_task_name, character(1))
+  if ("reporting" %in% canonical) {
+    return(config_data)
+  }
+  config_data$analysis_tasks$reporting <- list(enabled = TRUE, parameters = list())
+  config_data
+}
+
+#' Fill missing task parameters from the packaged defaults
+#'
+#' The same `inst/config/ui_backend_defaults.yml` the app merges, so a
+#' command-line config that omits a parameter runs with the app default.
+#' Values present in the config always win.
+#'
+#' @keywords internal
+fill_task_parameter_defaults <- function(config_data) {
+  def_tasks <- ui_load_backend_defaults()$analysis_tasks %||% list()
+  for (task_name in names(config_data$analysis_tasks)) {
+    def_params <- def_tasks[[task_name]]$parameters
+    if (is.null(def_params) || !is.list(config_data$analysis_tasks[[task_name]])) {
+      next
+    }
+    user_params <- config_data$analysis_tasks[[task_name]]$parameters %||% list()
+    config_data$analysis_tasks[[task_name]]$parameters <- ui_deep_merge(def_params, user_params)
+  }
+  config_data
 }

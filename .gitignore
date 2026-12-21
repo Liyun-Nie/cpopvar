@@ -9,3 +9,5 @@ app_data/
 results/
 .env
 .env.*
+tests/testthat/_problems/
+tests/testthat/testthat-problems.rds

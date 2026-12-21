@@ -13,16 +13,17 @@
 #' Generate Chromosome Hotspot Ideogram
 #'
 #' @description Main entry function for generating chromosome hotspot map visualization
-#' @param m03_hotspots_path Path to M03_core_shared_hotspots.csv
-#' @param m04_hotspots_path Path to M04_core_shared_poigs_hotspots.csv
+#' @param m03_hotspots_path Path to M03_core_shared_hotspots.csv (NULL to skip CDS)
+#' @param m04_hotspots_path Path to M04_core_shared_poigs_hotspots.csv (NULL to skip IGS)
 #' @param config Configuration object
 #' @param output_dir Output directory for plots and data
 #' @param session_id Session identifier
-#' @param task_params Task-specific parameters (for custom_label configuration)
+#' @param task_params Task-specific parameters (for custom_label, hotspot_sources, show_ir_boundaries)
 #' @return List containing analysis results and file manifest
+#' @importFrom rsvg rsvg_pdf
 #' @export
-generate_chromosome_hotspot_ideogram <- function(m03_hotspots_path,
-                                                m04_hotspots_path,
+generate_chromosome_hotspot_ideogram <- function(m03_hotspots_path = NULL,
+                                                m04_hotspots_path = NULL,
                                                 config,
                                                 output_dir,
                                                 session_id,
@@ -60,16 +61,23 @@ generate_chromosome_hotspot_ideogram <- function(m03_hotspots_path,
     
     log_message("STEP 2: Extracting hotspot coordinates")
     
-    # Extract CDS hotspots
+    hotspot_sources <- get_task_parameter(
+      task_params, config, "hotspot_sources", c("CDS", "IGS")
+    )
+    hotspot_sources <- toupper(as.character(unlist(hotspot_sources)))
+    want_cds <- "CDS" %in% hotspot_sources &&
+      !is.null(m03_hotspots_path) && nzchar(as.character(m03_hotspots_path)[[1]])
+    want_igs <- "IGS" %in% hotspot_sources &&
+      !is.null(m04_hotspots_path) && nzchar(as.character(m04_hotspots_path)[[1]])
+    
     cds_hotspots <- extract_cds_hotspot_coordinates(
-      m03_hotspots_path = m03_hotspots_path,
+      m03_hotspots_path = if (want_cds) m03_hotspots_path else NULL,
       region_info_path = region_info_path,
       session_id = session_id
     )
     
-    # Extract poiGS hotspots
     poigs_hotspots <- extract_poigs_hotspot_coordinates(
-      m04_hotspots_path = m04_hotspots_path,
+      m04_hotspots_path = if (want_igs) m04_hotspots_path else NULL,
       region_info_path = region_info_path,
       session_id = session_id
     )
@@ -89,45 +97,62 @@ generate_chromosome_hotspot_ideogram <- function(m03_hotspots_path,
     
     genome_regions_raw <- readr::read_csv(genome_regions_path, show_col_types = FALSE)
     
-    # Get species list and apply ordering
-    all_species <- unique(c(cds_hotspots$species, poigs_hotspots$species))
-    
+    hotspot_species <- unique(c(
+      as.character(cds_hotspots$species),
+      as.character(poigs_hotspots$species)
+    ))
+    hotspot_species <- hotspot_species[!is.na(hotspot_species) & nzchar(hotspot_species)]
+    target <- task_params$data_scoping$target_species
+    target <- as.character(target %||% character())
+    target <- target[!is.na(target) & nzchar(target)]
+    gr_species <- unique(as.character(genome_regions_raw$species))
+    if (length(target) > 0L) {
+      species_pool <- target
+    } else if (length(hotspot_species) > 0L) {
+      species_pool <- hotspot_species
+    } else {
+      species_pool <- gr_species
+    }
+
     ordering_result <- load_and_apply_species_ordering(
-      data = data.frame(species = all_species),
+      data = data.frame(species = species_pool),
       session_id = session_id,
       species_col = "species"
     )
-    
+
     if (ordering_result$success) {
-      species_list <- ordering_result$species_order
-      log_message(sprintf("Applied user-defined species ordering: %s", 
+      kept <- intersect(ordering_result$species_order, species_pool)
+      species_list <- if (length(kept)) kept else species_pool
+      log_message(sprintf("Applied user-defined species ordering: %s",
                          paste(species_list, collapse = ", ")))
     } else {
-      species_list <- all_species
+      species_list <- species_pool
       log_message(sprintf("Using default species order: %s", ordering_result$message))
     }
-    
-    # V20 ENHANCEMENT: Extract custom_label_mapping
+
+    missing_hs <- setdiff(species_list, hotspot_species)
+    if (length(missing_hs) > 0L) {
+      msg <- sprintf(
+        "no hotspots in source run: %s",
+        paste(missing_hs, collapse = ", ")
+      )
+      log_message(msg, level = "info")
+      notes_path <- file.path(output_dir, "M05_scope_notes.txt")
+      dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+      writeLines(msg, notes_path)
+    }
+
+    if ("species" %in% names(cds_hotspots)) {
+      cds_hotspots <- cds_hotspots[cds_hotspots$species %in% species_list, , drop = FALSE]
+    }
+    if ("species" %in% names(poigs_hotspots)) {
+      poigs_hotspots <- poigs_hotspots[poigs_hotspots$species %in% species_list, , drop = FALSE]
+    }
+
     custom_label_mapping <- ordering_result$custom_label_mapping
-    
-    # V20 FIX: Check if custom labels should be used (task-level parameter only)
-    use_custom_labels <- FALSE
-    if (!is.null(task_params$use_custom_labels)) {
-      use_custom_labels <- task_params$use_custom_labels
-      log_message(sprintf("M05: use_custom_labels = %s (from task parameters)", use_custom_labels))
-    }
-    
-    # Create species-to-Chr mapping
-    # If custom labels are enabled and available, use them; otherwise use numeric IDs
-    if (use_custom_labels && !is.null(custom_label_mapping)) {
-      species_id_mapping <- custom_label_mapping[species_list]
-      log_message(sprintf("Using custom labels for Chr column: %s", 
-                         paste(head(species_id_mapping, 3), collapse = ", ")))
-    } else {
-      species_id_mapping <- setNames(as.character(seq_along(species_list)), species_list)
-      log_message("Using numeric IDs for Chr column")
-    }
-    log_message(sprintf("Created species mapping for %d species", length(species_id_mapping)))
+    short_labels <- species_short_labels(species_list, custom_label_mapping)
+    species_id_mapping <- setNames(as.character(seq_along(species_list)), species_list)
+    log_message(sprintf("Using numeric IDs for RIdeogram Chr column (%d species)", length(species_id_mapping)))
     
     # Create karyotype data (use IRA_only mode like M01 to avoid IRB blank space)
     karyotype_data <- create_hotspot_karyotype(
@@ -179,12 +204,16 @@ generate_chromosome_hotspot_ideogram <- function(m03_hotspots_path,
     )
     
     # ================================================================
-    # STEP 5.5: Load IR markers from M01 chromosome distribution
+    # STEP 5.5: IR boundary markers (M01 file, or genome regions fallback)
     # ================================================================
     
-    log_message("STEP 5.5: Loading IR markers from M01 chromosome distribution")
+    show_ir_boundaries <- get_task_parameter(
+      task_params, config, "show_ir_boundaries", TRUE
+    )
+    show_ir_boundaries <- isTRUE(as.logical(show_ir_boundaries[[1]]))
     
-    # Construct path to M01 region markers
+    log_message(sprintf("STEP 5.5: show_ir_boundaries = %s", show_ir_boundaries))
+    
     session_paths <- get_session_paths(session_id)
     m01_marker_path <- file.path(
       session_paths$plots,
@@ -194,41 +223,50 @@ generate_chromosome_hotspot_ideogram <- function(m03_hotspots_path,
       "M01_region_markers.csv"
     )
     
-    if (file.exists(m01_marker_path)) {
-      log_message(sprintf("Found M01 region markers: %s", m01_marker_path))
-      
-      # Load M01 markers (already in RIdeogram format with correct Chr labels)
-      m01_markers <- readr::read_csv(m01_marker_path, show_col_types = FALSE)
-      
-      # V20 FIX: M01 markers already use correct Chr labels (custom_label or numeric)
-      # CRITICAL: Ensure Chr is character type for bind_rows compatibility
+    if (isTRUE(show_ir_boundaries)) {
       chr_to_species <- setNames(names(species_id_mapping), species_id_mapping)
+      ir_source <- NULL
+      scoped <- length(target) > 0L
+      if (!isTRUE(scoped) && file.exists(m01_marker_path)) {
+        log_message(sprintf("Found M01 region markers: %s", m01_marker_path))
+        ir_source <- readr::read_csv(m01_marker_path, show_col_types = FALSE)
+      } else {
+        species_mapping_df <- data.frame(
+          species = names(species_id_mapping),
+          species_id = as.character(species_id_mapping),
+          stringsAsFactors = FALSE
+        )
+        ir_source <- create_region_marker_data(
+          regions_data = genome_regions_raw %>% dplyr::filter(species %in% species_list),
+          species_id_mapping = species_mapping_df,
+          display_mode = "IRA_only",
+          config = config
+        )
+      }
       
-      # Extract IR markers and add metadata for sorted table
-      ir_markers <- m01_markers %>%
-        dplyr::mutate(
-          Chr = as.character(Chr),  # convert to character (numeric or custom_label)
-          species = chr_to_species[Chr],  # Reverse map: Chr -> species
-          label = Type,  # "IR"
-          hotspot_type = "IR",
-          genome_region = Type,
-          num_species_shared = NA_integer_,
-          position = Start  # For sorted table
-        ) %>%
-        dplyr::select(Type, Shape, Chr, Start, End, color, species, label, 
-                      hotspot_type, genome_region, num_species_shared)
-      
-      log_message(sprintf("Loaded %d IR markers from M01", nrow(ir_markers)))
-      
-      # Combine with hotspot markers
-      hotspot_markers <- dplyr::bind_rows(hotspot_markers, ir_markers)
-      
-      log_message(sprintf("Total markers (including IR): %d", nrow(hotspot_markers)))
+      if (!is.null(ir_source) && nrow(ir_source) > 0) {
+        ir_markers <- ir_source %>%
+          dplyr::mutate(
+            Chr = as.character(Chr),
+            color = cpop_hex6(color),
+            species = chr_to_species[Chr],
+            label = Type,
+            hotspot_type = "IR",
+            genome_region = Type,
+            num_species_shared = NA_integer_,
+            position = Start
+          ) %>%
+          dplyr::select(Type, Shape, Chr, Start, End, color, species, label,
+                        hotspot_type, genome_region, num_species_shared)
+        
+        log_message(sprintf("Prepared %d IR markers", nrow(ir_markers)))
+        hotspot_markers <- dplyr::bind_rows(hotspot_markers, ir_markers)
+        log_message(sprintf("Total markers (including IR): %d", nrow(hotspot_markers)))
+      } else {
+        log_message("No IR markers produced (no valid IR coordinates)")
+      }
     } else {
-      log_message(sprintf("INFO: M01 region markers not found at: %s", m01_marker_path), 
-                 level = "info")
-      log_message("IR markers will not be included in the visualization (M01 module not executed)")
-      log_message("M05 will proceed with CDS and IGS hotspots only")
+      log_message("IR boundaries disabled (show_ir_boundaries = FALSE)")
     }
     
     # ================================================================
@@ -246,8 +284,19 @@ generate_chromosome_hotspot_ideogram <- function(m03_hotspots_path,
       regions_heatmap = regions_heatmap,
       hotspot_markers = hotspot_markers,
       output_dir = output_dir,
-      config = config
+      config = config,
+      chr_labels = setNames(unname(short_labels[species_list]), as.character(species_id_mapping))
     )
+    mapping_path <- file.path(output_dir, "M05_species_chromosome_mapping.txt")
+    write_species_chromosome_mapping(
+      mapping_path,
+      species = species_list,
+      chr_ids = as.character(species_id_mapping),
+      short_labels = short_labels,
+      karyotype_length = karyotype_data$End,
+      display_mode = "IRA_only"
+    )
+    results$manifest$species_mapping <- mapping_path
     
     results$plots_generated <- results$plots_generated + 1
     results$manifest$ideogram_plot <- plot_path
@@ -404,7 +453,8 @@ create_hotspot_karyotype <- function(species_list, genome_regions_raw, species_i
 #' @param config Configuration object
 #' @return Path to generated plot
 #' @keywords internal
-plot_hotspot_ideogram <- function(karyotype_data, regions_heatmap, hotspot_markers, output_dir, config) {
+plot_hotspot_ideogram <- function(karyotype_data, regions_heatmap, hotspot_markers, output_dir, config,
+                                  chr_labels = NULL) {
   
   log_message("Generating RIdeogram plot")
   
@@ -422,12 +472,10 @@ plot_hotspot_ideogram <- function(karyotype_data, regions_heatmap, hotspot_marke
     log_message(sprintf("  - Markers: %d hotspots", nrow(hotspot_markers)))
     
     # Get colors from config (var_type palette)
-    color_palette <- get_color_palette(config, "var_type")
-    cds_color <- color_palette["snp"]  # Red for CDS
-    igs_color <- color_palette["INDEL"]  # Blue for IGS
-    
-    # Create diverging color palette: Blue (-1) -> White (0) -> Red (1)
-    diverging_palette <- c(igs_color, "#FFFFFF", cds_color)
+    st <- cpop_style(config)
+    cds_color <- unname(st$class[["CDS"]])
+    igs_color <- unname(st$class[["IGS"]])
+    diverging_palette <- c(igs_color, "white", cds_color)
     
     log_message(sprintf("Using diverging color palette: %s (IGS) -> White -> %s (CDS)",
                        igs_color, cds_color))
@@ -448,34 +496,21 @@ plot_hotspot_ideogram <- function(karyotype_data, regions_heatmap, hotspot_marke
     )
     
     log_message(sprintf("SVG generated: %s", svg_path))
-    
-    # Convert to PDF with error handling
+    rideogram_drop_overlay_legend(svg_path)
+    if (!is.null(chr_labels) && length(chr_labels) > 0L) {
+      rideogram_relabel_svg(svg_path, chr_labels)
+      log_message("Replaced numeric chromosome labels with species short names")
+    }
+
     log_message("Converting SVG to PDF")
     
     pdf_success <- tryCatch({
-      # CRITICAL: Change working directory to ensure PDF is saved in output_dir
-      # RIdeogram's convertSVG saves to current working directory by default
-      old_wd <- getwd()
-      on.exit(setwd(old_wd), add = TRUE)  # Ensure restoration even on error
+      rsvg::rsvg_pdf(svg_path, file = pdf_path)
+      cpop_rsvg_png_copy(svg_path, pdf_path, cpop_png_settings(config))
       
-      setwd(output_dir)
-      log_message(sprintf("Changed working directory to: %s", output_dir))
-      
-      RIdeogram::convertSVG(
-        svg = basename(svg_path),  # Use basename only when in output_dir
-        device = "pdf",
-        width = 10,
-        height = max(8, nrow(karyotype_data) * 0.5)  # Dynamic height
-      )
-      
-      # Restore working directory
-      setwd(old_wd)
-      
-      # Verify PDF was created
       if (file.exists(pdf_path)) {
         log_message(sprintf("PDF generated successfully: %s", pdf_path))
         
-        # Clean up SVG
         if (file.exists(svg_path)) {
           file.remove(svg_path)
           log_message("Cleaned up intermediate SVG file")
@@ -483,7 +518,7 @@ plot_hotspot_ideogram <- function(karyotype_data, regions_heatmap, hotspot_marke
         
         TRUE
       } else {
-        log_message("WARNING: convertSVG completed but PDF file not found", level = "warning")
+        log_message("WARNING: rsvg PDF conversion completed but PDF file not found", level = "warning")
         FALSE
       }
       
@@ -560,13 +595,12 @@ write_hotspot_summary <- function(cds_hotspots, poigs_hotspots, hotspot_markers,
   cat("\n")
   
   cat("--- COLOR SCHEME ---\n")
-  cat(sprintf("CDS Hotspots: %s (red gradient)\n", 
+  cat(sprintf("CDS Hotspots: %s\n", 
              unique(hotspot_markers$color[hotspot_markers$Type == "CDS_Hotspot"])[1]))
-  cat(sprintf("poiGS Hotspots: %s (blue gradient)\n", 
+  cat(sprintf("poiGS Hotspots: %s\n", 
              unique(hotspot_markers$color[hotspot_markers$Type == "poiGS_Hotspot"])[1]))
-  cat("\nNote: Marker color intensity represents species sharing degree.\n")
-  cat("      Light colors = Low sharing, Dark colors = High sharing\n")
-  cat("      IR markers (orange triangles) are structural features, not hotspots.\n\n")
+  cat("\nNote: Species sharing degree is listed in num_species_shared.\n")
+  cat("      IR markers (dark triangles) are structural features, not hotspots.\n\n")
   
   cat("============================================================\n")
   cat("For manual labeling, refer to: M05_hotspot_markers_sorted.csv\n")

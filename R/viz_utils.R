@@ -152,8 +152,191 @@ open_cpopvar_pdf <- function(file, width, height, ...) {
   )
 }
 
+#' PNG export settings (width of the thumbnails in pixels)
+#' @keywords internal
+cpop_thumb_width_px <- function() 320L
+
+#' PNG export settings of a run
+#'
+#' Returns `list(dpi, bg)` when `export_formats` contains `png`, otherwise
+#' `NULL`. A config without an `output` section falls back to the option
+#' `cpopvar.png_export`, which the task dispatcher sets for the duration of a
+#' run, so that plot helpers called without a config follow the run settings.
+#'
+#' @param config Run configuration (or `NULL`).
+#' @return `NULL` or a list with `dpi` and `bg`.
+#' @keywords internal
+cpop_png_settings <- function(config = NULL) {
+  out <- config$visualization_settings$output
+  if (is.null(out)) {
+    return(getOption("cpopvar.png_export"))
+  }
+  fmts <- tolower(as.character(unlist(out$export_formats %||% character(0))))
+  if (!"png" %in% fmts) {
+    return(NULL)
+  }
+  dpi <- suppressWarnings(as.numeric(out$png_dpi %||% 300)[1])
+  if (!is.finite(dpi) || dpi <= 0) dpi <- 300
+  list(dpi = dpi, bg = as.character(out$png_bg %||% "white")[1])
+}
+
+#' Raster PNG graphics device at a fixed resolution
+#' @keywords internal
+cpop_png_device <- function(dpi, bg = "white") {
+  force(dpi)
+  force(bg)
+  function(filename, width, height, ...) {
+    args <- list(
+      filename = filename, width = width, height = height,
+      units = "in", res = dpi, bg = bg
+    )
+    if (isTRUE(capabilities("cairo"))) args$type <- "cairo"
+    do.call(grDevices::png, args)
+  }
+}
+
+#' Pixel width of a PNG file (from the IHDR chunk)
+#' @keywords internal
+cpop_png_pixel_width <- function(path) {
+  con <- file(path, "rb")
+  on.exit(close(con), add = TRUE)
+  b <- readBin(con, "raw", 24L)
+  if (length(b) < 24L) return(NA_real_)
+  sum(as.integer(b[17:20]) * 256^(3:0))
+}
+
+#' Location of the thumbnail of a plot inside a session
+#'
+#' Plots under `<session>/results/plots/` get their thumbnail in
+#' `<session>/results/display_copies/thumbs/`; anything else gets none.
+#' @keywords internal
+cpop_thumb_path <- function(png_path) {
+  p <- normalizePath(png_path, winslash = "/", mustWork = FALSE)
+  m <- regexpr("/results/plots/", p, fixed = TRUE)
+  if (m < 0L) {
+    return(NULL)
+  }
+  file.path(substr(p, 1L, m - 1L), "results", "display_copies", "thumbs", basename(p))
+}
+
+#' Save a PNG (and the thumbnail) next to a PDF using a drawing closure
+#'
+#' @param pdf_path The PDF the PNG accompanies.
+#' @param width,height Page size in inches (as for the PDF).
+#' @param draw Function that draws onto the currently open device.
+#' @param png Output of [cpop_png_settings()].
+#' @return The PNG path, or `NULL`.
+#' @keywords internal
+cpop_save_png_copy <- function(pdf_path, width, height, draw, png = cpop_png_settings()) {
+  if (is.null(png) || !is.numeric(width) || !is.numeric(height) ||
+      !grepl("\\.pdf$", pdf_path, ignore.case = TRUE)) {
+    return(invisible(NULL))
+  }
+  png_path <- sub("\\.pdf$", ".png", pdf_path, ignore.case = TRUE)
+  render <- function(path, dpi) {
+    dev <- cpop_png_device(dpi, png$bg)
+    dev(path, width, height)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    draw()
+  }
+  ok <- tryCatch({
+    render(png_path, png$dpi)
+    thumb <- cpop_thumb_path(png_path)
+    if (!is.null(thumb)) {
+      dir.create(dirname(thumb), recursive = TRUE, showWarnings = FALSE)
+      render(thumb, cpop_thumb_width_px() / width)
+    }
+    TRUE
+  }, error = function(e) {
+    warning(sprintf("PNG copy of %s was not written: %s", basename(pdf_path), conditionMessage(e)),
+            call. = FALSE)
+    FALSE
+  })
+  if (isTRUE(ok)) invisible(png_path) else invisible(NULL)
+}
+
+# Write the PNG and thumbnail of a ggplot with the same `...` the PDF got.
+cpop_ggsave_png <- function(filename, plot, png, ...) {
+  if (is.null(png) || !grepl("\\.pdf$", filename, ignore.case = TRUE)) {
+    return(invisible(NULL))
+  }
+  dots <- list(...)
+  dots$device <- NULL
+  dots$dpi <- NULL
+  dots$bg <- NULL
+  png_path <- sub("\\.pdf$", ".png", filename, ignore.case = TRUE)
+  save_one <- function(path, dpi) {
+    do.call(ggplot2::ggsave, c(
+      list(filename = path, plot = plot, device = cpop_png_device(dpi, png$bg), dpi = dpi, bg = png$bg),
+      dots
+    ))
+  }
+  tryCatch({
+    save_one(png_path, png$dpi)
+    thumb <- cpop_thumb_path(png_path)
+    if (!is.null(thumb)) {
+      dir.create(dirname(thumb), recursive = TRUE, showWarnings = FALSE)
+      w <- cpop_png_pixel_width(png_path)
+      if (is.finite(w) && w > 0) {
+        save_one(thumb, png$dpi * cpop_thumb_width_px() / w)
+      }
+    }
+  }, error = function(e) {
+    warning(sprintf("PNG copy of %s was not written: %s", basename(filename), conditionMessage(e)),
+            call. = FALSE)
+  })
+  invisible(png_path)
+}
+
+#' PNG and thumbnail of an SVG figure that was converted to PDF with rsvg
+#'
+#' Renders `svg_path` at the run's PNG resolution (SVG user units are points,
+#' as in `rsvg::rsvg_pdf()`), on the run's background colour, and writes the
+#' thumbnail beside it. Called before the intermediate SVG is removed.
+#'
+#' @param svg_path Intermediate SVG file.
+#' @param pdf_path The PDF the PNG accompanies.
+#' @param png Output of [cpop_png_settings()].
+#' @return The PNG path, or `NULL`.
+#' @keywords internal
+cpop_rsvg_png_copy <- function(svg_path, pdf_path, png = cpop_png_settings()) {
+  if (is.null(png) || !file.exists(svg_path) ||
+      !grepl("\\.pdf$", pdf_path, ignore.case = TRUE)) {
+    return(invisible(NULL))
+  }
+  png_path <- sub("\\.pdf$", ".png", pdf_path, ignore.case = TRUE)
+  tryCatch({
+    txt <- paste(readLines(svg_path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+    root <- regmatches(txt, regexpr("<svg\\b[^>]*>", txt))
+    if (length(root) == 1L && !tolower(png$bg) %in% c("transparent", "none", "na")) {
+      txt <- sub(
+        root,
+        paste0(root, sprintf('<rect width="100%%" height="100%%" fill="%s"/>', png$bg)),
+        txt, fixed = TRUE
+      )
+    }
+    src <- tempfile(fileext = ".svg")
+    on.exit(unlink(src), add = TRUE)
+    writeLines(txt, src, useBytes = TRUE)
+    w <- suppressWarnings(as.numeric(sub(
+      ".*\\swidth=\"([0-9.]+)[a-z]*\".*", "\\1", regmatches(root, regexpr("\\swidth=\"[^\"]+\"", root))
+    )))
+    width_px <- if (length(w) == 1L && is.finite(w)) as.integer(round(w * png$dpi / 72)) else NULL
+    rsvg::rsvg_png(src, file = png_path, width = width_px)
+    thumb <- cpop_thumb_path(png_path)
+    if (!is.null(thumb)) {
+      dir.create(dirname(thumb), recursive = TRUE, showWarnings = FALSE)
+      rsvg::rsvg_png(src, file = thumb, width = cpop_thumb_width_px())
+    }
+    invisible(png_path)
+  }, error = function(e) {
+    warning(sprintf("PNG copy of %s was not written: %s", basename(pdf_path), conditionMessage(e)),
+            call. = FALSE)
+    invisible(NULL)
+  })
+}
 #' Unified vectorized plot saving function
-#' 
+#'
 #' This is the single entry point for all plot saving in the system.
 #' It automatically detects plot type and saves as high-quality vector PDF.
 #' 
@@ -212,6 +395,7 @@ save_plot <- function(plot_object, base_path, config,
     dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   }
   
+  png_settings <- cpop_png_settings(config)
   device_before_save <- grDevices::dev.cur()
   tryCatch({
     
@@ -220,37 +404,19 @@ save_plot <- function(plot_object, base_path, config,
     
     if ("ggplot" %in% plot_class) {
       # Handle ggplot objects - vectorized PDF output
-      ggplot2::ggsave(
+      cpop_ggsave(
         filename = file_path,
         plot = plot_object,
         width = default_width,
         height = default_height,
         device = cpopvar_pdf_device,
-        units = "in"
+        units = "in",
+        png = png_settings
       )
-      
-    } else if ("pheatmap" %in% plot_class) {
-      # Handle pheatmap objects - vectorized PDF output
-      open_cpopvar_pdf(
-        file = file_path,
-        width = default_width,
-        height = default_height
-      )
-      grid::grid.draw(plot_object)
-      grDevices::dev.off()
-      
-    } else if (any(c("recordedplot", "grob", "gtable") %in% plot_class)) {
-      # Handle other grid/base graphics objects - vectorized PDF output
-      open_cpopvar_pdf(
-        file = file_path,
-        width = default_width,
-        height = default_height
-      )
-      grid::grid.draw(plot_object)
-      grDevices::dev.off()
-      
+
     } else {
-      # Fallback: try to draw the object using grid - vectorized PDF output
+      # pheatmap, recorded plots, grobs, gtables and any other object that
+      # grid can draw: vectorized PDF, then the same drawing as PNG.
       open_cpopvar_pdf(
         file = file_path,
         width = default_width,
@@ -258,6 +424,11 @@ save_plot <- function(plot_object, base_path, config,
       )
       grid::grid.draw(plot_object)
       grDevices::dev.off()
+      cpop_save_png_copy(
+        file_path, default_width, default_height,
+        draw = function() grid::grid.draw(plot_object),
+        png = png_settings
+      )
     }
     
     # Verify file was created
@@ -321,7 +492,7 @@ safe_save_plot <- function(plot, filename, output_dir, width = 10, height = 8, d
     
     tryCatch({
       if (identical(tolower(tools::file_ext(file_path)), "pdf")) {
-        ggplot2::ggsave(
+        cpop_ggsave(
           filename = file_path,
           plot = plot,
           width = width,
@@ -330,7 +501,7 @@ safe_save_plot <- function(plot, filename, output_dir, width = 10, height = 8, d
           device = cpopvar_pdf_device
         )
       } else {
-        ggplot2::ggsave(
+        cpop_ggsave(
           filename = file_path,
           plot = plot,
           width = width,

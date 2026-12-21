@@ -242,9 +242,36 @@ merge_poigs_gene_frequencies <- function(poigs_freq, gene_freq, poigs_mapping, k
 }
 
 
+#' Spearman rank correlation 95% CI via Fisher z and Bonett-Wright SE
+#'
+#' @param r Spearman correlation estimate(s).
+#' @param n Number of pairs used for each estimate.
+#' @param level Confidence level (default 0.95).
+#' @return Data frame with `spearman_ci_low` and `spearman_ci_high`. `NA` when
+#'   `n <= 3` or `|r| = 1`.
+#' @keywords internal
+spearman_fisher_z_ci <- function(r, n, level = 0.95) {
+  r <- as.numeric(r)
+  n <- as.numeric(n)
+  n_out <- max(length(r), length(n), 1L)
+  r <- rep_len(r, n_out)
+  n <- rep_len(n, n_out)
+  low <- rep(NA_real_, n_out)
+  high <- rep(NA_real_, n_out)
+  ok <- is.finite(r) & is.finite(n) & (n > 3) & (abs(r) < 1)
+  if (any(ok)) {
+    se <- sqrt((1 + (r[ok]^2) / 2) / (n[ok] - 3))
+    z <- atanh(r[ok])
+    q <- stats::qnorm((1 + level) / 2)
+    low[ok] <- tanh(z - q * se)
+    high[ok] <- tanh(z + q * se)
+  }
+  data.frame(spearman_ci_low = low, spearman_ci_high = high)
+}
+
 #' Calculate Within-Species Correlation
 #' 
-#' @description Calculates Pearson and Spearman correlation between poiGS and gene frequencies per species
+#' @description Calculates Spearman correlation between poiGS and gene frequencies per species
 #' @param merged_data Merged poiGS-Gene data frame from merge_poigs_gene_frequencies()
 #' @param min_pairs_per_species Minimum number of pairs required per species (default: 5)
 #' @return List containing correlation_results, merged_data, and summary_stats
@@ -289,32 +316,20 @@ calculate_within_species_correlation <- function(merged_data,
     if (nrow(sp_data) < min_pairs_per_species) {
       return(data.frame(
         species = sp,
-        pearson_r = NA_real_,
-        pearson_p = NA_real_,
         spearman_r = NA_real_,
         spearman_p = NA_real_,
         sufficient_data = FALSE
       ))
     }
-    
-    # Pearson correlation
-    pearson_test <- tryCatch({
-      cor.test(sp_data$poiGS_freq, sp_data$gene_freq_avg, method = "pearson")
-    }, error = function(e) {
-      list(estimate = NA_real_, p.value = NA_real_)
-    })
-    
-    # Spearman correlation
+
     spearman_test <- tryCatch({
       cor.test(sp_data$poiGS_freq, sp_data$gene_freq_avg, method = "spearman")
     }, error = function(e) {
       list(estimate = NA_real_, p.value = NA_real_)
     })
-    
+
     data.frame(
       species = sp,
-      pearson_r = as.numeric(pearson_test$estimate),
-      pearson_p = pearson_test$p.value,
       spearman_r = as.numeric(spearman_test$estimate),
       spearman_p = spearman_test$p.value,
       sufficient_data = TRUE
@@ -326,6 +341,9 @@ calculate_within_species_correlation <- function(merged_data,
   # Merge correlation stats with summary stats
   final_results <- correlation_results %>%
     dplyr::left_join(correlation_stats_df, by = "species")
+  ci <- spearman_fisher_z_ci(final_results$spearman_r, final_results$n_pairs)
+  final_results$spearman_ci_low <- ci$spearman_ci_low
+  final_results$spearman_ci_high <- ci$spearman_ci_high
   
   # Calculate overall summary
   valid_species <- final_results %>% dplyr::filter(sufficient_data == TRUE)
@@ -336,10 +354,11 @@ calculate_within_species_correlation <- function(merged_data,
     species_excluded = nrow(final_results) - nrow(valid_species),
     total_pairs = sum(final_results$n_pairs),
     mean_pairs_per_species = mean(final_results$n_pairs),
-    mean_pearson_r = mean(valid_species$pearson_r, na.rm = TRUE),
     mean_spearman_r = mean(valid_species$spearman_r, na.rm = TRUE),
-    significant_pearson_count = sum(valid_species$pearson_p < 0.05, na.rm = TRUE),
-    significant_spearman_count = sum(valid_species$spearman_p < 0.05, na.rm = TRUE)
+    significant_spearman_count = sum(
+      if ("spearman_p_fdr" %in% names(valid_species)) valid_species$spearman_p_fdr < 0.05 else valid_species$spearman_p < 0.05,
+      na.rm = TRUE
+    )
   )
   
   log_message(sprintf("  - Total species analyzed: %d", summary_stats$total_species))
@@ -347,10 +366,8 @@ calculate_within_species_correlation <- function(merged_data,
                      min_pairs_per_species, summary_stats$species_with_sufficient_data))
   log_message(sprintf("  - Species excluded (insufficient data): %d", 
                      summary_stats$species_excluded))
-  log_message(sprintf("  - Mean Pearson r: %.3f", summary_stats$mean_pearson_r))
   log_message(sprintf("  - Mean Spearman r: %.3f", summary_stats$mean_spearman_r))
-  log_message(sprintf("  - Significant correlations (p < 0.05): Pearson=%d, Spearman=%d",
-                     summary_stats$significant_pearson_count,
+  log_message(sprintf("  - Significant Spearman correlations (p < 0.05): %d",
                      summary_stats$significant_spearman_count))
   
   return(list(
@@ -384,8 +401,8 @@ apply_fdr_correction <- function(correlation_results, fdr_method = "BH") {
     correlation_results$pearson_p_fdr <- NA_real_
     
     if (sum(valid_pearson) > 0) {
-      correlation_results$pearson_p_fdr[valid_pearson] <- 
-        p.adjust(correlation_results$pearson_p[valid_pearson], method = fdr_method)
+      correlation_results$pearson_p_fdr[valid_pearson] <-
+        adjust_p_family(correlation_results$pearson_p[valid_pearson], method = fdr_method)
       
       correlation_results$pearson_significant <- 
         !is.na(correlation_results$pearson_p_fdr) & 
@@ -399,8 +416,8 @@ apply_fdr_correction <- function(correlation_results, fdr_method = "BH") {
     correlation_results$spearman_p_fdr <- NA_real_
     
     if (sum(valid_spearman) > 0) {
-      correlation_results$spearman_p_fdr[valid_spearman] <- 
-        p.adjust(correlation_results$spearman_p[valid_spearman], method = fdr_method)
+      correlation_results$spearman_p_fdr[valid_spearman] <-
+        adjust_p_family(correlation_results$spearman_p[valid_spearman], method = fdr_method)
       
       correlation_results$spearman_significant <- 
         !is.na(correlation_results$spearman_p_fdr) & 

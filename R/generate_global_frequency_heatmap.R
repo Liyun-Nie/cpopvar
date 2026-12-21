@@ -44,9 +44,7 @@ generate_global_frequency_heatmap <- function(normalized_data,
     }, error = function(e) {
       log_message(sprintf("Global heatmap colors not found, using defaults: %s", e$message), level = "warning")
       # Fallback colors for global heatmap
-      list(
-        gradient = c("#FFFFBF", "#FF7F0EFF", "#EE0000FF")  # Yellow-Orange-Red gradient for frequencies
-      )
+      list(gradient = cpop_style(config)$seq())
     })
 
     # Use internal standard column names (boundary principle)
@@ -291,17 +289,21 @@ generate_global_frequency_heatmap <- function(normalized_data,
     })
 
     # Comprehensive solution for color and breaks generation edge cases
-    
+    # get_color_palette("global_heatmap") returns a named list when
+    # custom_palettes.by_concept.global_heatmap is set, but a bare colour
+    # vector when only default_palette is configured. Atomic vectors throw
+    # "subscript out of bounds" on [["gradient"]]; read list fields only.
+
     # Step 1: Validate and prepare gradient colors
-    heatmap_colors <- plot_colors[["gradient"]]
+    heatmap_colors <- palette_list_field(plot_colors, "gradient")
     if (is.null(heatmap_colors) || length(heatmap_colors) == 0) {
       log_message("WARNING: heatmap_colors configuration invalid, using fallback colors", level = "warning")
-      heatmap_colors <- c("#3C5488", "#F39B7F", "#E64B35")  # NPG fallback gradient
+      heatmap_colors <- cpop_style(config)$seq()
     }
     
     # Ensure we have at least 2 colors for gradient generation
     if (length(heatmap_colors) < 2) {
-      heatmap_colors <- c(heatmap_colors[1], "#FFFFFF")  # Add white as second color
+      heatmap_colors <- c(heatmap_colors[1], "white")
     }
     
     # Step 2: Handle edge cases in frequency data
@@ -354,7 +356,21 @@ generate_global_frequency_heatmap <- function(normalized_data,
     
     log_message(sprintf("Global heatmap: Final validation - %d colors, %d breaks (ratio: %.1f)",
                        length(colors), length(color_breaks), length(color_breaks)/length(colors)))
-    # Color and breaks configuration completed
+
+    # Colour on log10(x + 1) so long-tailed frequencies stay readable; the
+    # legend is labelled in per-kb values.
+    plot_matrix <- heatmap_matrix
+    legend_breaks <- NULL
+    legend_labels <- NULL
+    if (is.finite(max_freq) && max_freq > 0) {
+      plot_matrix <- log10(heatmap_matrix + 1)
+      color_breaks <- seq(0, log10(max_freq + 1), length.out = 50)
+      colors <- grDevices::colorRampPalette(heatmap_colors)(49)
+      ticks <- c(0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)
+      ticks <- ticks[ticks <= max_freq]
+      legend_breaks <- log10(ticks + 1)
+      legend_labels <- format(ticks, trim = TRUE)
+    }
 
     # Generate annotations for gene categories with STRICT cleaning
     annotation_row <- NULL
@@ -442,15 +458,11 @@ generate_global_frequency_heatmap <- function(normalized_data,
     # Use fixed color palette (already properly configured above)
     # heatmap_color_palette configured via colors variable
 
-    # Validate and set safe defaults for pheatmap colors
-    na_color <- if (!is.null(plot_colors[["na_color"]]) && length(plot_colors[["na_color"]]) > 0) {
-      plot_colors[["na_color"]]
-    } else {
-      "grey90"  # Safe fallback for missing data
-    }
+    na_color <- cpop_style(config)$neutral$missing
 
-    border_color <- if (!is.null(plot_colors[["border_color"]]) && length(plot_colors[["border_color"]]) > 0) {
-      plot_colors[["border_color"]]
+    border_color_value <- palette_list_field(plot_colors, "border_color")
+    border_color <- if (!is.null(border_color_value) && length(border_color_value) > 0) {
+      border_color_value
     } else {
       "white"  # Safe fallback for borders
     }
@@ -459,7 +471,7 @@ generate_global_frequency_heatmap <- function(normalized_data,
 
     # Create pheatmap parameters with validated colors
     pheatmap_params <- list(
-      mat = heatmap_matrix,
+      mat = plot_matrix,
       cluster_rows = FALSE,  # Maintain functional ordering
       cluster_cols = FALSE,  # Maintain phylogenetic ordering
       color = colors,
@@ -469,14 +481,16 @@ generate_global_frequency_heatmap <- function(normalized_data,
       show_rownames = if (!is.null(show_rownames)) show_rownames else (nrow(heatmap_matrix) <= 100),  # Show gene names if not too many or if explicitly specified
       show_colnames = TRUE,
       fontsize = 8,
-      fontsize_row = if(nrow(heatmap_matrix) > 50) 4 else 6,
-      fontsize_col = 7,
-      main = if (!is.null(main)) main else sprintf("Global Gene Frequency Distribution (%s %s)", 
-                     tools::toTitleCase(get_task_parameter(task_params, config, "region_filter", "CDS")), 
-                     toupper(get_task_parameter(task_params, config, "var_type_filter", "snp"))),
+      fontsize_row = if (nrow(heatmap_matrix) > 80) 4 else if (nrow(heatmap_matrix) > 40) 5 else 7,
+      fontsize_col = 8,
+      main = NA,
       angle_col = 45,
       silent = TRUE
     )
+    if (!is.null(legend_breaks)) {
+      pheatmap_params$legend_breaks <- legend_breaks
+      pheatmap_params$legend_labels <- legend_labels
+    }
     
     # Add filename parameter if provided for automatic file saving
     if (!is.null(filename)) {
@@ -497,8 +511,8 @@ generate_global_frequency_heatmap <- function(normalized_data,
       if (!is.null(annotation_row) && "gene_category" %in% names(annotation_row)) {
         annotation_row$gene_category <- as.factor(annotation_row$gene_category)
       }
-      pheatmap_params$annotation_row <- annotation_row
-      pheatmap_params$annotation_colors <- annotation_colors
+      pheatmap_params$annotation_row <- stats::setNames(annotation_row, "Function")
+      pheatmap_params$annotation_colors <- list(Function = annotation_colors$gene_category)
       log_message("Global heatmap: Added gene category annotations")
 
     } else if (!is.null(annotation_row)) {
@@ -507,6 +521,15 @@ generate_global_frequency_heatmap <- function(normalized_data,
 
     # Generate the heatmap using namespace prefix
     p <- do.call(pheatmap::pheatmap, pheatmap_params)
+
+    # PNG preview and thumbnail written now, so no PDF conversion is needed later
+    if (!is.null(filename) && !is.null(p$gtable)) {
+      cpop_save_png_copy(filename, pheatmap_params$width, pheatmap_params$height,
+                         draw = function() {
+                           grid::grid.newpage()
+                           grid::grid.draw(p$gtable)
+                         })
+    }
 
     # Calculate statistics
     total_cells <- nrow(heatmap_matrix) * ncol(heatmap_matrix)

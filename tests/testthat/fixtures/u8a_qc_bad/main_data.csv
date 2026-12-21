@@ -1,0 +1,6 @@
+sample_id,species,position,var_type,gene,region_type,ref_allele,alt_allele
+s1,Demo_alpha,150,snp,matK,CDS,A,G
+s2,Demo_alpha,50000,snp,matK,CDS,A,G
+s3,Orphan_sp,200,snp,matK,CDS,A,G
+s4,Orphan_sp,200,snp,matK,CDS,A,G
+s5,Orphan_sp,200,snp,matK,CDS,A,G

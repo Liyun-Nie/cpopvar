@@ -121,4 +121,4 @@ create_data_summary <- function(data) {
 }
 
 # Export all functions for use by other modules
-# message("✓ Visualization utilities loaded successfully")
+# message("[ok] Visualization utilities loaded successfully")

@@ -6,7 +6,7 @@
 \usage{
 generate_significance_stars(
   pvalue_matrix,
-  significance_levels = list(`***` = 0.001, `**` = 0.01, `*` = 0.05, . = 0.1, ns = 1),
+  significance_levels = list(`***` = 0.001, `**` = 0.01, `*` = 0.05),
   show_nonsignificant = FALSE
 )
 }

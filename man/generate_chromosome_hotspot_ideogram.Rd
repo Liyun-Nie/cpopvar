@@ -5,8 +5,8 @@
 \title{Generate Chromosome Hotspot Ideogram}
 \usage{
 generate_chromosome_hotspot_ideogram(
-  m03_hotspots_path,
-  m04_hotspots_path,
+  m03_hotspots_path = NULL,
+  m04_hotspots_path = NULL,
   config,
   output_dir,
   session_id,
@@ -14,9 +14,9 @@ generate_chromosome_hotspot_ideogram(
 )
 }
 \arguments{
-\item{m03_hotspots_path}{Path to M03_core_shared_hotspots.csv}
+\item{m03_hotspots_path}{Path to M03_core_shared_hotspots.csv (NULL to skip CDS)}
 
-\item{m04_hotspots_path}{Path to M04_core_shared_poigs_hotspots.csv}
+\item{m04_hotspots_path}{Path to M04_core_shared_poigs_hotspots.csv (NULL to skip IGS)}
 
 \item{config}{Configuration object}
 
@@ -24,7 +24,7 @@ generate_chromosome_hotspot_ideogram(
 
 \item{session_id}{Session identifier}
 
-\item{task_params}{Task-specific parameters (for custom_label configuration)}
+\item{task_params}{Task-specific parameters (for custom_label, hotspot_sources, show_ir_boundaries)}
 }
 \value{
 List containing analysis results and file manifest

@@ -1233,7 +1233,7 @@ collect_module_files <- function(session_paths) {
       plots_dir = "M03_hotspot",
       plots_pattern = "\\.(png|pdf)$", 
       data_pattern = "\\.(csv|txt|rds)$",
-      reports_pattern = "_statistical_tests\\.txt$|_enrichment\\.csv$"
+      reports_pattern = "_permutation_report\\.txt$|_statistical_tests\\.txt$|_enrichment\\.csv$"
     )
   )
   
@@ -1575,8 +1575,8 @@ get_method_description <- function(role, entry_name) {
   if (grepl("correlation", entry_name)) {
     return("Filters out 'core hotspots' that exist in at least N species, then based on the presence/absence of these core hotspots, calculates Spearman correlation coefficients and p-values between species.")
   }
-  if (grepl("statistical_tests", entry_name)) {
-    return("Includes chi-square tests and hypergeometric tests of the 'two-speed evolution model', etc. Aims to answer statistically: Is the distribution of 'private hotspots' and 'core shared hotspots' random, or has it been subject to significant evolutionary selection pressure.")
+  if (grepl("permutation|statistical_tests", entry_name)) {
+    return("Species-stratified permutation test of hotspot recurrence. Each species keeps its nonzero-frequency candidate set and hotspot count; labels are reassigned at random within the species. p = (1+b)/(1+B); BH within region type \u00d7 threshold.")
   }
   if (grepl("enrichment", entry_name)) {
     return("Uses Fisher's exact test to determine whether the proportion of a certain biological function in hotspot genes is significantly higher than its proportion in the background genome.")
@@ -1624,8 +1624,8 @@ get_interpretation_guidance <- function(role, entry_name) {
   if (grepl("correlation", entry_name)) {
     return("The deeper the color, the closer the relationship between two species due to sharing similar core hotspot genes. Asterisks (`*`, `**`, `***`) indicate that the correlation is statistically significant, excluding random factors.")
   }
-  if (grepl("statistical_tests", entry_name)) {
-    return("This is the most core statistical conclusion of the M03 module. For example, if the report shows 'TWO-SPEED EVOLUTION MODEL SUPPORTED', it strongly proves that the formation of private hotspots and shared hotspots follows different evolutionary driving forces.")
+  if (grepl("permutation|statistical_tests", entry_name)) {
+    return("Compare each locus's observed recurrence count with its permutation null. BH-significant loci recur as hotspots more often than expected under within-species random assignment. The frequency percentile is operational; private/core labels are descriptive; the test is not independent evolutionary replication and does not assess physical clustering or mechanism.")
   }
   if (grepl("enrichment", entry_name)) {
     return("This table is used to reveal the biological significance of hotspot genes. For example, you can compare whether shared and private hotspots are enriched in completely different biological functions, thereby revealing different evolutionary adaptation strategies.")

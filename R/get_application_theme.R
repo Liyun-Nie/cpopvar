@@ -10,7 +10,10 @@ get_application_theme <- function(theme_name = "professional_light",
                                  custom_theme_file = NULL, 
                                  base_size = 11, 
                                  base_family = "Arial") {
-  
+  if (is.list(theme_name)) {
+    return(cpop_plot_theme(theme_name))
+  }
+
   # Font fallback mechanism for cross-platform compatibility
   if (base_family == "Arial") {
     # Simple fallback strategy: use cross-platform compatible font names

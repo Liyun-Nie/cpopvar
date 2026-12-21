@@ -54,7 +54,10 @@ test_that("PDF to PNG conversion succeeds when optional dependencies exist", {
     )
   )
 
-  pdf_path <- save_plot(plot, file.path(plots_dir, "probe"), config)
+  # A config without export_formats leaves the PDF as the only output, so the
+  # converter has something to do.
+  pdf_path <- save_plot(plot, file.path(plots_dir, "probe"), list())
+  expect_false(file.exists(file.path(plots_dir, "probe.png")))
   result <- convert_plots_for_reporting(plots_dir, config)
 
   expect_true(file.exists(pdf_path))

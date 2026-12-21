@@ -58,7 +58,7 @@ This function creates chromosome ideogram visualizations by:
 \enumerate{
 \item Preparing data in RIdeogram-compatible format
 \item Calling RIdeogram::ideogram() with density overlay
-\item Converting SVG output to final format (PDF/PNG) using RIdeogram::convertSVG()
+\item Converting SVG output to final format (PDF/PNG) using rsvg::rsvg_pdf() / rsvg::rsvg_png()
 \item Applying configuration-driven visual parameters
 }
 

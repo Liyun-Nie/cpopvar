@@ -15,6 +15,6 @@ calculate_within_species_correlation(merged_data, min_pairs_per_species = 5)
 List containing correlation_results, merged_data, and summary_stats
 }
 \description{
-Calculates Pearson and Spearman correlation between poiGS and gene frequencies per species
+Calculates Spearman correlation between poiGS and gene frequencies per species
 }
 \keyword{internal}

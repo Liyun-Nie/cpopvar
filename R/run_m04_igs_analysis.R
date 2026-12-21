@@ -127,7 +127,7 @@ run_m04_igs_analysis <- function(normalized_data,
     
     # Read plot_types parameter (aligned with M03 architecture)
     plot_types <- get_task_parameter(task_params, config, "plot_types", 
-                                     c("global_heatmap", "core_heatmap", "upset", "statistical_test"))
+                                     c("global_heatmap", "core_heatmap", "upset", "statistical_test", "rank_concordance"))
     
     log_message(sprintf("M04 Analysis Environment:"))
     log_message(sprintf("  - Input data: %d rows across %d species", 
@@ -535,164 +535,66 @@ run_m04_igs_analysis <- function(normalized_data,
     }
     
     # =============================================
-    # STEP 4D: STATISTICAL TESTING (TWO-SPEED EVOLUTION MODEL)
+    # STEP 4D: SPECIES-STRATIFIED PERMUTATION TEST
     # =============================================
     
     if ("statistical_test" %in% plot_types) {
-      log_message("M04 Step 4d: Performing statistical tests for poiGS sharing patterns")
-      
-      # CRITICAL FIX: Use ALL candidate hotspots (not just core shared) to align with M03 logic
-      # This ensures the statistical test pool includes private, intermediate, and core poiGS
-      # for proper Two-Speed Evolution Model testing
-      poigs_sharing <- candidate_hotspot_data %>%
-        dplyr::group_by(poiGS_ID) %>%
-        dplyr::summarise(
-          num_species = dplyr::n_distinct(species),
-          mean_frequency = mean(frequency_per_kb, na.rm = TRUE),
-          max_frequency = max(frequency_per_kb, na.rm = TRUE),
-          species_list = paste(unique(species), collapse = ", "),
-          .groups = "drop"
-        )
-      
-      hotspot_analysis_for_stats <- list(
-        all_gene_sharing = poigs_sharing,
-        parameters = list(
-          total_species = total_species,
-          threshold_mode = threshold_mode,
-          min_species_threshold = min_species_number
-        )
-      )
-      
+      log_message("M04 Step 4d: Species-stratified permutation test of poiGS sharing")
+
       statistical_test_result <- tryCatch({
-        perform_sharing_statistical_test(
-          hotspot_analysis_results = hotspot_analysis_for_stats,
+        run_hotspot_sharing_permutation(
+          ranked_df = candidate_hotspots,
           config = config,
           task_params = hotspot_params,
-          feature_col = "poiGS_ID"  # Use poiGS_ID for M04
+          output_dir = m04_output_dir,
+          locus_col = "poiGS_ID",
+          region_type = "IGS",
+          module = "M04_igs_hotspot",
+          output_prefix = "M04"
         )
       }, error = function(e) {
-        log_message(sprintf("Failed to perform statistical tests: %s", e$message), level = "warning")
+        log_message(sprintf("M04 permutation test failed: %s", e$message), level = "error")
         NULL
       })
       
       if (!is.null(statistical_test_result)) {
-        # Save statistical test report
-        stats_report_file <- file.path(m04_output_dir, "M04_core_shared_statistical_tests.txt")
-        writeLines(statistical_test_result$report, stats_report_file)
+        analysis_results$output_files$statistical_tests <- statistical_test_result$files$report
+        analysis_results$output_files$permutation_tests <- statistical_test_result$files$tests
+        analysis_results$output_files$permutation_null <- statistical_test_result$files$null_distribution
+        analysis_results$output_files$permutation_plot <- statistical_test_result$files$plot
+        log_message(sprintf("Permutation test report saved: %s", statistical_test_result$files$report))
         
-        analysis_results$output_files$statistical_tests <- stats_report_file
-        
-        log_message(sprintf("Statistical test report saved: %s", stats_report_file))
-        log_message(sprintf("Two-Speed Evolution Model: %s", 
-                           ifelse(statistical_test_result$tests$two_speed_model$model_supported, 
-                                 "SUPPORTED", "NOT SUPPORTED")))
-        
-        # =============================================
-        # SAVE DETAILED DATA TABLES (ALIGN WITH M03)
-        # =============================================
-        
-        # 1. Save Chi-square test details (observed vs expected distribution)
-        if (!is.null(statistical_test_result$comparison_table)) {
-          chisq_csv_filename <- "M04_core_shared_chisquare_details.csv"
-          chisq_csv_path <- file.path(m04_output_dir, chisq_csv_filename)
-          write.csv(statistical_test_result$comparison_table, chisq_csv_path, row.names = FALSE)
-          log_message(sprintf("M04: Saved chi-square test details: %s", chisq_csv_path))
-        }
-        
-        # 2. Save Hypergeometric test details
-        if (!is.null(statistical_test_result$tests$hypergeometric)) {
-          
-          # 2a. Save complete poiGS-level hypergeometric test results (ALIGN WITH M03)
-          if (!is.null(statistical_test_result$tests$hypergeometric$all_gene_results) && 
-              nrow(statistical_test_result$tests$hypergeometric$all_gene_results) > 0) {
-            
-            poigs_level_data <- statistical_test_result$tests$hypergeometric$all_gene_results
-            
-            log_message(sprintf("M04: poiGS-level hypergeometric data ready (%d poiGS, %d cols)", 
-                               nrow(poigs_level_data), ncol(poigs_level_data)))
-            
-            # Save complete poiGS-level results
-            poigs_level_csv_filename <- "M04_core_shared_hypergeometric_tests.csv"
-            poigs_level_csv_path <- file.path(m04_output_dir, poigs_level_csv_filename)
-            
-            tryCatch({
-              write.csv(poigs_level_data, poigs_level_csv_path, row.names = FALSE)
-              log_message(sprintf("M04: [SUCCESS] Successfully saved poiGS-level hypergeometric tests: %s", poigs_level_csv_path))
-            }, error = function(e) {
-              log_message(sprintf("M04: [ERROR] Failed to save poiGS-level hypergeometric tests: %s", e$message), level = "error")
-            })
-            
-            # 2b. Save driver poiGS summary (significant contributors)
-            driver_poigs_summary <- data.frame(
-              category = c(rep("Private", nrow(statistical_test_result$tests$hypergeometric$private_drivers %||% data.frame())),
-                          rep("Core", nrow(statistical_test_result$tests$hypergeometric$core_drivers %||% data.frame()))),
-              rbind(
-                statistical_test_result$tests$hypergeometric$private_drivers %||% data.frame()[0,],
-                statistical_test_result$tests$hypergeometric$core_drivers %||% data.frame()[0,]
-              ),
-              stringsAsFactors = FALSE
-            )
-            
-            if (nrow(driver_poigs_summary) > 0) {
-              driver_csv_filename <- "M04_core_shared_driver_poigs_summary.csv"
-              driver_csv_path <- file.path(m04_output_dir, driver_csv_filename)
-              
-              tryCatch({
-                write.csv(driver_poigs_summary, driver_csv_path, row.names = FALSE)
-                log_message(sprintf("M04: [SUCCESS] Successfully saved driver poiGS summary: %s", driver_csv_path))
-              }, error = function(e) {
-                log_message(sprintf("M04: [ERROR] Failed to save driver poiGS summary: %s", e$message), level = "error")
-              })
-            }
-          }
-          
-          # 2c. Save hypergeometric summary (legacy format for backward compatibility)
-          hypergeom_data <- data.frame(
-            test_method = "poiGS-by-poiGS Hypergeometric Analysis",
-            total_poigs_tested = statistical_test_result$tests$hypergeometric$total_genes_tested %||% 0,
-            private_poigs_tested = statistical_test_result$tests$hypergeometric$private_genes_tested %||% 0,
-            core_poigs_tested = statistical_test_result$tests$hypergeometric$core_genes_tested %||% 0,
-            significant_private_drivers = statistical_test_result$tests$hypergeometric$significant_private_drivers %||% 0,
-            significant_core_drivers = statistical_test_result$tests$hypergeometric$significant_core_drivers %||% 0,
-            alpha_level = statistical_test_result$tests$hypergeometric$alpha_level %||% 0.05,
-            method_description = statistical_test_result$tests$hypergeometric$method_description %||% "poiGS-by-poiGS analysis",
-            stringsAsFactors = FALSE
-          )
-          
-          hypergeom_csv_filename <- "M04_core_shared_hypergeometric_details.csv"
-          hypergeom_csv_path <- file.path(m04_output_dir, hypergeom_csv_filename)
-          write.csv(hypergeom_data, hypergeom_csv_path, row.names = FALSE)
-          log_message(sprintf("M04: Saved hypergeometric test summary: %s", hypergeom_csv_path))
-        }
-        
-        # 3. Save sharing statistics summary
-        if (!is.null(statistical_test_result$sharing_summary)) {
-          summary_data <- data.frame(
-            statistic = c("total_poigs", "total_species", "mean_sharing", "median_sharing", 
-                         "max_sharing", "poigs_in_multiple_species", "poigs_in_all_species"),
-            value = c(
-              statistical_test_result$sharing_summary$total_genes,
-              statistical_test_result$sharing_summary$total_species,
-              statistical_test_result$sharing_summary$mean_sharing,
-              statistical_test_result$sharing_summary$median_sharing,
-              statistical_test_result$sharing_summary$max_sharing,
-              statistical_test_result$sharing_summary$genes_in_multiple_species,
-              statistical_test_result$sharing_summary$genes_in_all_species
-            ),
-            stringsAsFactors = FALSE
-          )
-          
-          summary_csv_filename <- "M04_core_shared_sharing_statistics.csv"
-          summary_csv_path <- file.path(m04_output_dir, summary_csv_filename)
-          write.csv(summary_data, summary_csv_path, row.names = FALSE)
-          log_message(sprintf("M04: Saved sharing statistics summary: %s", summary_csv_path))
-        }
         
       } else {
         log_message("Statistical testing skipped or failed", level = "warning")
       }
     } else {
       log_message("M04 Step 4d: Statistical testing disabled by plot_types configuration")
+    }
+
+    if ("rank_concordance" %in% plot_types) {
+      log_message("M04 Step 4e: Threshold-free continuous-rank concordance test")
+      rank_result <- tryCatch({
+        run_hotspot_rank_concordance(
+          ranked_df = candidate_hotspots,
+          config = config,
+          task_params = hotspot_params,
+          output_dir = m04_output_dir,
+          locus_col = "poiGS_ID",
+          region_type = "IGS",
+          module = "M04_igs_hotspot",
+          output_prefix = "M04"
+        )
+      }, error = function(e) {
+        log_message(sprintf("M04 rank concordance test failed: %s", e$message), level = "error")
+        NULL
+      })
+      if (!is.null(rank_result)) {
+        analysis_results$output_files$rank_global_tests <- rank_result$files$global_tests
+        analysis_results$output_files$rank_locus_tests <- rank_result$files$locus_tests
+        analysis_results$output_files$rank_report <- rank_result$files$report
+        log_message(sprintf("Rank concordance report saved: %s", rank_result$files$report))
+      }
     }
     
     # =============================================
@@ -784,10 +686,12 @@ run_m04_igs_analysis <- function(normalized_data,
     
   }, error = function(e) {
     
-    # Comprehensive error logging and reporting
-    analysis_results$success <- FALSE
-    analysis_results$error_message <- e$message
-    log_message(sprintf("M04 poiGS Hotspot Engine FAILED: %s", e$message), level = "error")
+    # Assign with <<- : `$<-` inside this handler would otherwise copy the
+    # list locally and leave the outer error_message as NULL, so the
+    # dispatcher reports "success = FALSE without an error message".
+    analysis_results$success <<- FALSE
+    analysis_results$error_message <<- conditionMessage(e)
+    log_message(sprintf("M04 poiGS Hotspot Engine FAILED: %s", conditionMessage(e)), level = "error")
     log_message("Check input data quality, file paths, and configuration parameters", level = "error")
     
   })

@@ -1,0 +1,900 @@
+# Maps module output files to analysis-part groups, short titles, and captions.
+# Matching is by basename without extension (png/pdf/svg/csv). Unknown files go to Other.
+
+M01_distribution:
+  sections:
+    - id: A
+      title: "A Region overview"
+      question: "Where do variants fall — by region type and by variant class?"
+      figures:
+        - file: M01_distribution_region_density
+          code: A1
+          title: Density by region
+          caption: "Kernel density of variant frequency (per kb) by CDS, IGS, intron and RNA in each species."
+          alt_of: A2
+          view_label: Density
+        - file: M01_distribution_region_boxplot_composite
+          code: A2
+          title: Box plots
+          order: 2
+          question: "How dense are variants in each region type?"
+          caption: "Composite boxplots of variant density per region type across species. Open circles are outliers under the selected rule (default 1.5×IQR, same as the whiskers). Outliers are marked only; they are never removed from any test. Unit: gene / region records; density = variants per kb."
+          core: true
+          view_label: "Box plots"
+          data_tables: [M01_region_boxplot_summary, M01_region_boxplot_outliers]
+          run_details:
+            - label: Outlier rule
+              rule: param
+              path: outlier_rule
+            - label: Species
+              rule: n_distinct
+              table: M01_region_boxplot_summary
+              column: species
+        - file: M01_distribution_histogram
+          code: A3
+          title: Histogram
+          caption: "How often each variant-density value occurs, pooled across the selected region types."
+          alt_of: A2
+          view_label: Histogram
+        - file: M01_distribution_enhanced_pie_matrix
+          code: A4
+          title: Composition pies
+          order: 1
+          question: "Which variant types occupy each species × region cell?"
+          caption: "Share of snp, INDEL, complex and mnp in each species × region-type cell. Unit: variant records (sum of variant_count)."
+          core: true
+          view_label: "Composition pies"
+          data_tables: [M01_region_composition]
+          run_details:
+            - label: Species
+              rule: n_distinct
+              table: M01_region_composition
+              column: species
+      tables:
+        - file: M01_region_composition
+          title: Region composition
+          caption: "Counts and percentages of variant types by species × region type (from the composition pies)."
+        - file: M01_region_boxplot_summary
+          title: Boxplot summary
+          caption: "Per species × region type: n, mean, median, quartiles, Tukey whiskers, outlier count, method and threshold."
+        - file: M01_region_boxplot_outliers
+          title: Boxplot outliers
+          caption: "One row per marked outlier on the A2 boxplots (display only; not removed from tests)."
+    - id: B
+      title: "B Genome map and neighbours"
+      question: "How do variants sit along the plastome, and do genes move with neighbouring IGS?"
+      figures:
+        - file: M01_distribution_snp_vs_indel
+          code: B1
+          title: SNP vs INDEL map
+          order: 1
+          question: "Where do SNPs and INDELs concentrate along each plastome?"
+          caption: "Sliding-window SNP and INDEL density along each plastome, relative to LSC / IR / SSC. Bars are labelled with species short names (genus initial + epithet; see the chromosome mapping table). Unit: sliding windows; density = variant count / window size."
+          core: true
+          view_label: "SNP + INDEL"
+          data_tables: [M01_density_window_summary]
+          run_details:
+            - label: Window size
+              rule: param
+              path: [structural_relational.chromosome_distribution.window_size, window_size]
+            - label: Species
+              rule: n_distinct
+              table: M01_density_window_summary
+              column: species
+        - file: M01_distribution_snp_vs_regions
+          code: B2
+          title: SNP vs regions
+          caption: "SNP density windows overlaid on LSC / IR / SSC (and annotation markers)."
+          alt_of: B1
+          view_label: SNP
+        - file: M01_distribution_indel_vs_regions
+          code: B3
+          title: INDEL vs regions
+          caption: "INDEL density windows overlaid on genome regions."
+          alt_of: B1
+          view_label: INDEL
+        - file: M01_poigs_gene_regression_plot
+          code: B4
+          title: Gene–neighbour regression
+          caption: "CDS gene frequency versus adjacent poiGS (positional IGS) frequency, with the fitted line. Descriptive only."
+          alt_of: B5
+          view_label: Regression
+        - file: M01_species_correlation_heatmap
+          code: B5
+          title: Species correlation
+          order: 3
+          question: "Do gene and neighbouring-IGS densities move together within a species?"
+          caption: "Within-species Spearman r for gene vs neighbouring IGS. Stars use BH across species. Unit: gene–neighbouring IGS pairs per species."
+          core: true
+          view_label: Coefficients
+          result_tables:
+            - file: M01_within_species_correlation
+              title: "Gene–neighbour correlation"
+              columns:
+                species: species
+                n_pairs: n pairs
+                spearman_r: Spearman r
+                spearman_ci_low: "95% CI low"
+                spearman_ci_high: "95% CI high"
+                spearman_p: p
+                spearman_p_fdr: p (BH)
+              max_rows: 20
+          data_tables: [M01_within_species_correlation]
+          run_details:
+            - label: Species
+              rule: n_distinct
+              table: M01_within_species_correlation
+              column: species
+        - file: M01_zero_distribution
+          code: B6
+          title: Zero-frequency classes
+          order: 2
+          question: "How many gene–IGS pairs carry variants on both sides, one side, or neither?"
+          caption: "How many gene–IGS pairs are zero in the gene, the IGS, both, or neither. Unit: gene–neighbouring IGS pairs. neither_zero = variants on both sides; both_zero = variants on neither side."
+          core: true
+          view_label: Classes
+          data_tables: [M01_zero_pattern_summary]
+          run_details:
+            - label: Data points (gene–neighbouring IGS pairs)
+              rule: n_rows
+              table: M01_zero_pattern_summary
+            - label: Species
+              rule: n_distinct
+              table: M01_zero_pattern_summary
+              column: species
+        - file: M01_histogram_density_1_neither_zero
+          code: B7
+          title: Densities, neither zero
+          caption: "Gene vs neighbouring IGS frequencies for pairs where both sides have variants."
+          alt_of: B6
+          view_label: "Neither zero"
+        - file: M01_histogram_density_2_gene_only
+          code: B8
+          title: Densities, gene only
+          caption: "Pairs where the gene has variants and the neighbouring IGS does not."
+          alt_of: B6
+          view_label: "Gene only"
+        - file: M01_histogram_density_3_poigs_only
+          code: B9
+          title: Densities, IGS only
+          caption: "Pairs where the neighbouring IGS has variants and the gene does not."
+          alt_of: B6
+          view_label: "IGS only"
+      tables:
+        - file: M01_density_window_summary
+          title: Window density summary
+          caption: "Per species × variant type: window size, window count, density median and maximum, location of the densest window, and region shares."
+        - file: M01_within_species_correlation
+          title: Gene–neighbour correlation
+          caption: "One row per species: pair counts, mean frequencies, Spearman r, 95% CI, and BH p-values."
+        - file: M01_zero_pattern_summary
+          title: Zero-value classes
+          caption: "Counts of gene–IGS pairs that are zero in the gene, the IGS, both, or neither, per species."
+    - id: C
+      title: "C Variant features"
+      question: "What kinds of CDS SNPs and IGS indels are present?"
+      figures:
+        - file: M01_site_type_composition
+          code: C2
+          title: Site-type composition
+          order: 1
+          question: "How many CDS SNP sites are synonymous, non-synonymous, or mixed?"
+          caption: "Counts of synonymous, non-synonymous and mixed CDS SNP sites per species. Unit: distinct CDS SNP sites classified by majority rule. Counts only; no 1:1 test."
+          core: true
+          view_label: Counts
+          data_tables: [M01_cds_snp_species_stats]
+          run_details:
+            - label: Species
+              rule: n_distinct
+              table: M01_cds_snp_species_stats
+              column: species
+            - label: CDS SNP annotation pseudocount
+              rule: param
+              path: sequence_variants.cds_snp_annotation.pseudocount
+            - label: Genome-region-stats pseudocount
+              rule: param
+              path: sequence_variants.genome_region_stats.pseudocount
+        - file: M01_cds_sn_ratio_barplot
+          code: C1
+          title: S/N ratio
+          caption: "Uncorrected ratio (pseudocount as set); 1 is not the neutral expectation. Ratio = synonymous / (nonsynonymous + CDS SNP annotation pseudocount)."
+          alt_of: C2
+          view_label: "S/N ratio"
+        - file: M01_syn_vs_nonsyn_scatter
+          code: C3
+          title: Synonymous vs non-synonymous
+          caption: "Per-species count of synonymous versus non-synonymous CDS SNP sites."
+          alt_of: C2
+          view_label: Scatter
+        - file: M01_igs_indel_length_histogram_filtered
+          code: C4
+          title: IGS INDEL length histogram
+          caption: "Length distribution of IGS INDELs after the minimum-length filter."
+          alt_of: C6
+          view_label: "Length histogram"
+        - file: M01_igs_indel_length_boxplot_comparison
+          code: C5
+          title: IGS INDEL length boxplots
+          caption: "IGS INDEL length by species (filtered)."
+          alt_of: C6
+          view_label: "Mean length"
+        - file: M01_igs_indel_summary_comparison
+          code: C6
+          title: IGS INDEL summary
+          order: 2
+          question: "How long are IGS INDELs, and do deletions or insertions predominate?"
+          caption: "Species-level IGS INDEL counts (unit: sample records) and sharing summaries."
+          core: true
+          view_label: Summary
+          data_tables: [M01_igs_indel_species_stats_filtered]
+          run_details:
+            - label: Minimum INDEL length
+              rule: param
+              path: sequence_variants.igs_variant_features.min_indel_length
+            - label: Species
+              rule: n_distinct
+              table: M01_igs_indel_species_stats_filtered
+              column: species
+        - file: M01_igs_snp_indel_count_barplot
+          code: C7
+          title: IGS SNP vs INDEL counts
+          caption: "Number of SNP and INDEL sites in IGS per species."
+          alt_of: C8
+          view_label: Counts
+        - file: M01_igs_snp_indel_ratio_lineplot
+          code: C8
+          title: IGS SNP/INDEL ratio
+          order: 3
+          question: "How does the IGS SNP/INDEL site ratio vary among species?"
+          caption: "SNP to INDEL ratio in IGS across species (counts are distinct sites)."
+          core: true
+          view_label: Ratio
+          data_tables: [M01_igs_snp_indel_ratio]
+          run_details:
+            - label: Species
+              rule: n_distinct
+              table: M01_igs_snp_indel_ratio
+              column: species
+        - file: M01_shared_indel_upset
+          code: C9
+          title: Shared IGS INDEL sets
+          caption: "UpSet of IGS INDEL sequences shared among species (unit: sequences; minimum-species filter)."
+          alt_of: C6
+          view_label: "Shared sets"
+        - file: M01_species_clustering_dendrogram
+          code: C10
+          title: Species clustering
+          caption: "Species dendrogram from IGS INDEL sharing (Jaccard)."
+          alt_of: C6
+          view_label: Clustering
+        - file: M01_genome_region_site_type_composition
+          code: C12
+          title: Site types by genome region
+          caption: "Synonymous / non-synonymous / mixed CDS SNP sites in LSC, IR and SSC."
+          alt_of: C2
+          view_label: "Counts by region"
+        - file: M01_genome_region_sn_ratio_barplot
+          code: C11
+          title: S/N by genome region
+          caption: "Uncorrected ratio (pseudocount as set); 1 is not the neutral expectation. Ratio = synonymous / (nonsynonymous + genome-region-stats pseudocount)."
+          alt_of: C2
+          view_label: "S/N by region"
+        - file: M01_genome_region_syn_vs_nonsyn_scatter
+          code: C13
+          title: Syn vs non-syn by region
+          caption: "Species-level synonymous versus non-synonymous CDS SNP counts faceted by genome region."
+          alt_of: C2
+          view_label: "Scatter by region"
+        - file: M01_genome_region_snp_indel_ratio_barplot
+          code: C14
+          title: SNP/INDEL by genome region
+          caption: "SNP to INDEL ratio in LSC, IR and SSC."
+          alt_of: C8
+          view_label: "Ratio by region"
+        - file: M01_genome_region_snp_indel_ratio_lineplot
+          code: C15
+          title: SNP/INDEL ratio line
+          caption: "SNP/INDEL ratio across species for each genome region."
+          alt_of: C8
+          view_label: "Ratio by region (line)"
+        - file: M01_genome_region_snp_indel_count_barplot
+          code: C16
+          title: Variant counts by region
+          caption: "SNP and INDEL counts in LSC, IR and SSC."
+          alt_of: C8
+          view_label: "Counts by region"
+      tables:
+        - file: M01_cds_snp_species_stats
+          title: CDS SNP site counts by species
+          caption: "Per-species counts of synonymous, non-synonymous and mixed CDS SNP sites."
+        - file: M01_igs_indel_species_stats_filtered
+          title: IGS INDEL summary (filtered)
+          caption: "Per-species IGS INDEL counts and length summaries after the minimum-length filter (unit: sample records)."
+        - file: M01_igs_snp_indel_ratio
+          title: IGS SNP/INDEL ratio
+          caption: "Per-species IGS SNP and INDEL site counts (unit: distinct sites) and their ratio."
+        - file: M01_genome_region_sn_ratio
+          title: S/N by genome region
+          caption: "CDS synonymous, non-synonymous and mixed site counts and S/N ratio per species × LSC/IR/SSC."
+        - file: M01_genome_region_snp_indel_ratio
+          title: SNP/INDEL ratio by region
+          caption: "SNP and INDEL site counts and their ratio per species × genome region."
+        - file: M01_genome_region_variant_counts
+          title: Variant counts by region
+          caption: "SNP and INDEL counts and SNP/INDEL ratio per species × genome region."
+
+M02_comparative:
+  legend_note: "Standard test: each data point is the variant frequency of one species × gene/region record within a factor level (n = {n_obs} records from {n_species} species). No phylogenetic correction is applied. Brackets join significantly different pairs (adjusted p)."
+  sections:
+    - id: tests
+      title: "Test results"
+      figures: []
+      tables:
+        - file: M02_test_results
+          title: Test results
+          caption: "One row per analysis × effect: pathway, statistic, and p value."
+        - file: M02_posthoc_comparisons
+          title: Post-hoc comparisons
+          caption: "Pairwise Tukey HSD or Dunn (BH) comparisons, with scope and factor columns."
+        - file: M02_species_level_summary
+          title: Species-level summary
+          caption: "Per species × factor level: record counts and medians (no test)."
+        - file: M02_species_level_direction
+          title: Within-species direction counts
+          caption: "For within-species factors, how many species have a higher median at each pair of levels."
+    - id: A
+      title: "Single-factor tests"
+      question: "Does variant density differ among levels of one factor?"
+      prefixes:
+        - M02_comparative_plot_single_
+      figures: []
+      tables: []
+      result_tables:
+        - file: M02_test_results
+          title: Test results
+          columns:
+            effect: effect
+            pathway: pathway
+            test_method: test
+            statistic: statistic
+            p_value: p
+            p_adj: p (BH)
+            n_obs: n records
+            n_species: n species
+          max_rows: 20
+      data_tables: [M02_species_level_summary, M02_species_level_direction]
+      run_details:
+        - label: Test framework
+          rule: param
+          path: test_framework
+        - label: Significance level
+          rule: param
+          path: significance_level
+    - id: B
+      title: "Two-factor tests (simple effects of primary within each secondary level)"
+      question: "Does the primary factor differ within each level of the secondary factor?"
+      prefixes:
+        - M02_comparative_plot_dual_
+      figures: []
+      tables: []
+      result_tables:
+        - file: M02_test_results
+          title: Test results
+          columns:
+            effect: effect
+            secondary_level: within
+            pathway: pathway
+            test_method: test
+            statistic: statistic
+            p_value: p
+            p_adj: p (BH)
+            n_obs: n records
+            n_species: n species
+          max_rows: 20
+      data_tables: [M02_species_level_summary, M02_species_level_direction]
+      run_details:
+        - label: Test framework
+          rule: param
+          path: test_framework
+        - label: Significance level
+          rule: param
+          path: significance_level
+
+M03_hotspot:
+  sections:
+    - id: A
+      title: "A Hotspot calls"
+      question: "Which loci pass the hotspot threshold, and in which species?"
+      figures:
+        - file: M03_global_freq_heatmap
+          code: H1
+          title: Global frequency heatmap
+          order: 1
+          caption: "CDS gene frequencies across species; the global heatmap used to rank hotspot genes (all genes in the frequency table for the scoped species). Colour on a log10(x + 1) scale; legend labels in variants per kb; row bar = gene function category. Grey cells: no record of this gene (locus) in that species; the lowest colour means an observed value of 0."
+          core: true
+          view_label: Heatmap
+          data_tables: [M03_core_shared_hotspots, M03_candidate_hotspots_summary]
+          run_details:
+            - label: Species
+              rule: n_distinct
+              table: M03_candidate_hotspots_summary
+              column: species
+        - file: M03_global_pca_loadings_composite
+          code: H2
+          title: PCA loadings
+          caption: "Species grouped by CDS gene-density profile (PCA loadings composite)."
+          alt_of: H1
+          view_label: PCA
+        - file: M03_global_pca_scree
+          code: H3
+          title: PCA scree
+          caption: "Variance explained by successive principal components of the gene-frequency matrix."
+          alt_of: H1
+          view_label: Scree
+        - file: M03_candidate_upset
+          code: H4
+          title: Candidate UpSet
+          order: 2
+          caption: "Which candidate hotspot genes are shared by which species."
+          core: true
+          view_label: UpSet
+          data_tables: [M03_upset_intersections]
+          run_details:
+            - label: Minimum species
+              rule: param
+              path: min_species_number
+        - file: M03_core_shared_correlation_binary_correlation
+          code: H5
+          title: Shared-gene correlation
+          order: 3
+          caption: "Binary presence correlation among core shared hotspot genes across species. Stars are BH across species pairs (upper triangle); zero-variance species labelled “no variation”."
+          core: true
+          view_label: Correlation
+          result_tables:
+            - file: M03_core_shared_correlation_details
+              title: Pairwise correlation tests
+              columns:
+                Species1: Species1
+                Species2: Species2
+                Correlation: Correlation
+                P_value: P_value
+                P_adj: P_adj
+                Significant: Significant
+              max_rows: 40
+          data_tables: [M03_core_shared_genes_summary]
+      tables:
+        - file: M03_core_shared_hotspots
+          title: Core shared hotspots
+          caption: "CDS genes that pass the frequency percentile and species-sharing rule."
+        - file: M03_candidate_hotspots_summary
+          title: Candidate summary
+          caption: "Per-species counts of candidate hotspot genes after the frequency-percentile rule."
+        - file: M03_upset_intersections
+          title: UpSet intersections
+          caption: "Intersection sizes for candidate hotspot genes among species."
+        - file: M03_core_shared_correlation_details
+          title: Shared-gene correlation tests
+          caption: "Pairwise correlation of core shared hotspot presence, with raw p and BH-adjusted p."
+        - file: M03_core_shared_genes_summary
+          title: Shared-gene summary
+          caption: "Summary of CDS genes that meet the species-sharing rule."
+    - id: B
+      title: "B Threshold-based recurrence test"
+      question: "Is hotspot recurrence across species higher than expected under within-species label permutation?"
+      figures:
+        - file: M03_locus_observed_vs_null
+          code: H6
+          title: Observed vs permutation null
+          order: 1
+          caption: "Species-stratified permutation null for hotspot recurrence. Bars are the permutation distribution; the vertical line is the observed species count. Panels are BH-significant loci and the highest-x_obs loci drawn by the plotting function."
+          core: true
+          view_label: Observed vs null
+          result_tables:
+            - file: M03_locus_sharing_permutation_tests
+              title: Loci drawn on the plot
+              columns:
+                locus_display: locus_display
+                n_positive_species: n_positive_species
+                x_obs: x_obs
+                x_expected: x_expected
+                effect_size: effect_size
+                p: p
+                p_mc_se: p_mc_se
+                p_adj: p_adj
+                significant: significant
+              filter: {significant: true}
+              top_n: {by: [x_obs, p, locus_id], "n": {param: n_null_plot_loci}, decreasing: [true, false, false]}
+              max_rows: 40
+          data_tables: [M03_locus_permutation_null_distribution]
+          run_details:
+            - label: Permutations B
+              rule: param
+              path: n_permutations
+            - label: Seed
+              rule: param
+              path: permutation_seed
+              format: plain
+            - label: "Candidate = top % in each species"
+              rule: param
+              path: frequency_percentile
+              format: percent_from_quantile
+            - label: Alpha
+              rule: param
+              path: alpha_level
+      tables:
+        - file: M03_locus_sharing_permutation_tests
+          title: Locus sharing permutation tests
+          caption: "Per-locus species-stratified permutation test of hotspot recurrence. Family = region type × threshold; BH; p = (1+b)/(1+B)."
+        - file: M03_locus_permutation_null_distribution
+          title: Permutation null distribution
+          caption: "Permutation counts and probabilities for each locus on 0 … n_species recurrence values."
+    - id: C
+      title: "C Threshold-free rank test"
+      question: "Without a threshold, do the same loci rank high within species more often than expected?"
+      figures:
+        - file: M03_rank_global_observed_vs_null
+          code: H7
+          title: Threshold-free rank test (global)
+          order: 1
+          caption: "Within-species rank-label permutation null for Q_high (primary), C_global and M_max (auxiliary). Bars are the permutation distribution; the vertical line is the observed value. No hotspot threshold is used."
+          core: true
+          view_label: Global
+          result_tables:
+            - file: M03_rank_global_tests
+              title: Rank test, global statistics
+              columns:
+                statistic_name: statistic_name
+                analysis: analysis
+                role: role
+                statistic: statistic
+                effect_size: effect_size
+                p: p
+                p_mc_se: p_mc_se
+                significant: significant
+              max_rows: 20
+          data_tables: [M03_rank_global_null_distribution]
+          run_details:
+            - label: Permutations B
+              rule: param
+              path: n_permutations
+            - label: Rank-test seed
+              rule: param
+              path: rank_permutation_seed
+              format: plain
+            - label: Chunk size
+              rule: param
+              path: rank_chunk_size
+            - label: k_min
+              rule: param
+              path: rank_k_min
+            - label: Sensitivity analyses
+              rule: param
+              path: rank_sensitivity
+            - label: Species
+              rule: n_distinct
+              table: M03_rank_matrix
+              column: species
+            - label: Loci tested (validated)
+              rule: n_rows
+              table: M03_rank_locus_tests
+              filter: {status: validated}
+        - file: M03_rank_locus_scores
+          code: H8
+          title: Threshold-free rank scores by gene
+          order: 2
+          caption: "Each point is a CDS gene: T_l = sum of within-species normal rank scores / sqrt(K_l) against K_l. Colour marks Westfall–Young maxT and BH adjusted p below alpha; the highest T_l loci are labelled."
+          core: true
+          view_label: By locus
+          result_tables:
+            - file: M03_rank_locus_tests
+              title: Highlighted loci
+              columns:
+                locus_display: locus_display
+                K_l: K_l
+                T_l: T_l
+                mean_percentile_u: mean_percentile_u
+                p: p
+                p_adj: p_adj
+                p_maxT: p_maxT
+                significant: significant
+                significant_maxT: significant_maxT
+              filter:
+                any_true: [significant, significant_maxT]
+              top_n: {by: T_l, "n": {param: rank_n_label_loci}, decreasing: true}
+              max_rows: 40
+          data_tables: [M03_rank_Q_contributions, M03_rank_pairwise_concordance, M03_rank_matrix]
+          run_details:
+            - label: Permutations B
+              rule: param
+              path: n_permutations
+            - label: Rank-test seed
+              rule: param
+              path: rank_permutation_seed
+              format: plain
+            - label: Labelled loci (highest T_l)
+              rule: param
+              path: rank_n_label_loci
+      tables:
+        - file: M03_rank_global_tests
+          title: Rank test, global statistics
+          caption: "Q_high (primary), C_global and M_max (auxiliary), plus zero and length sensitivity rows. p = (1+b)/(1+B); each row is its own family."
+        - file: M03_rank_global_null_distribution
+          title: Rank test null distribution
+          caption: "Q_high, C_global and M_max in each permutation of the main analysis."
+        - file: M03_rank_locus_tests
+          title: Rank test by gene
+          caption: "Per-gene T_l, K_l and mean within-species percentile. BH within CDS|rank_locus; Westfall–Young maxT in p_maxT."
+        - file: M03_rank_Q_contributions
+          title: Q_high contributions
+          caption: "Share of Q_high from each gene, max(T_l, 0)^2 / Q_high. A share of the statistic, not of biological variance."
+        - file: M03_rank_pairwise_concordance
+          title: Species-pair rank concordance
+          caption: "Pearson r of within-species percentiles for each species pair, with an exploratory upper-tail permutation p and BH within region type."
+        - file: M03_rank_matrix
+          title: Rank matrix
+          caption: "Species × gene frequency, midrank, percentile u and normal score z; missing cells are not ranked."
+
+M04_igs_hotspot:
+  sections:
+    - id: A
+      title: "A Hotspot calls"
+      question: "Which loci pass the hotspot threshold, and in which species?"
+      figures:
+        - file: M04_global_poigs_heatmap
+          code: H1
+          title: Global poiGS heatmap
+          order: 1
+          caption: "Positional IGS (poiGS) frequencies across species; the global heatmap for IGS hotspot ranking (all poiGS in the frequency table for the scoped species). Colour on a log10(x + 1) scale; legend labels in variants per kb. Grey cells: no record of this gene (locus) in that species; the lowest colour means an observed value of 0."
+          core: true
+          view_label: Heatmap
+          data_tables: [M04_core_shared_poigs_hotspots, M04_core_shared_poigs_summary]
+          run_details:
+            - label: Species
+              rule: n_distinct
+              table: M04_core_shared_poigs_summary
+              column: species
+        - file: M04_core_igs_heatmap
+          code: H2
+          title: Core IGS heatmap
+          caption: "Heatmap of core shared positional IGS hotspots (loci that meet the hotspot rules: top X % in a species and present in at least N species). Colour on a log10(x + 1) scale; legend labels in variants per kb. Grey cells: no record of this gene (locus) in that species; the lowest colour means an observed value of 0."
+          alt_of: H1
+          view_label: Core
+          run_details:
+            - label: "Candidate = top % in each species"
+              rule: param
+              path: frequency_percentile
+              format: percent_from_quantile
+            - label: Minimum species
+              rule: param
+              path: min_species_number
+            - label: Threshold mode
+              rule: param
+              path: threshold_mode
+        - file: M04_candidate_upset
+          code: H3
+          title: Candidate UpSet
+          order: 2
+          caption: "Which candidate poiGS hotspots are shared by which species."
+          core: true
+          view_label: UpSet
+          data_tables: [M04_upset_intersections]
+      tables:
+        - file: M04_core_shared_poigs_hotspots
+          title: Core shared poiGS
+          caption: "Positional IGS hotspots shared across the required number of species."
+        - file: M04_core_shared_poigs_summary
+          title: poiGS summary
+          caption: "Summary of core shared positional IGS hotspot units."
+        - file: M04_upset_intersections
+          title: UpSet intersections
+          caption: "Intersection sizes for candidate poiGS hotspots among species."
+    - id: B
+      title: "B Threshold-based recurrence test"
+      question: "Is hotspot recurrence across species higher than expected under within-species label permutation?"
+      figures:
+        - file: M04_locus_observed_vs_null
+          code: H4
+          title: Observed vs permutation null
+          order: 1
+          caption: "Species-stratified permutation null for poiGS hotspot recurrence. Bars are the permutation distribution; the vertical line is the observed species count."
+          core: true
+          view_label: Observed vs null
+          result_tables:
+            - file: M04_locus_sharing_permutation_tests
+              title: Loci drawn on the plot
+              columns:
+                locus_display: locus_display
+                n_positive_species: n_positive_species
+                x_obs: x_obs
+                x_expected: x_expected
+                effect_size: effect_size
+                p: p
+                p_mc_se: p_mc_se
+                p_adj: p_adj
+                significant: significant
+              filter: {significant: true}
+              top_n: {by: [x_obs, p, locus_id], "n": {param: n_null_plot_loci}, decreasing: [true, false, false]}
+              max_rows: 40
+          data_tables: [M04_locus_permutation_null_distribution]
+          run_details:
+            - label: Permutations B
+              rule: param
+              path: n_permutations
+            - label: Seed
+              rule: param
+              path: permutation_seed
+              format: plain
+            - label: Alpha
+              rule: param
+              path: alpha_level
+      tables:
+        - file: M04_locus_sharing_permutation_tests
+          title: Locus sharing permutation tests
+          caption: "Per-locus species-stratified permutation test of poiGS hotspot recurrence."
+        - file: M04_locus_permutation_null_distribution
+          title: Permutation null distribution
+          caption: "Permutation counts and probabilities for each poiGS on 0 … n_species recurrence values."
+    - id: C
+      title: "C Threshold-free rank test"
+      question: "Without a threshold, do the same loci rank high within species more often than expected?"
+      figures:
+        - file: M04_rank_global_observed_vs_null
+          code: H5
+          title: Threshold-free rank test (global)
+          order: 1
+          caption: "Within-species rank-label permutation null for Q_high (primary), C_global and M_max (auxiliary) on poiGS. Bars are the permutation distribution; the vertical line is the observed value. No hotspot threshold is used."
+          core: true
+          view_label: Global
+          result_tables:
+            - file: M04_rank_global_tests
+              title: Rank test, global statistics
+              columns:
+                statistic_name: statistic_name
+                analysis: analysis
+                role: role
+                statistic: statistic
+                effect_size: effect_size
+                p: p
+                p_mc_se: p_mc_se
+                significant: significant
+              max_rows: 20
+          data_tables: [M04_rank_global_null_distribution]
+          run_details:
+            - label: Permutations B
+              rule: param
+              path: n_permutations
+            - label: Rank-test seed
+              rule: param
+              path: rank_permutation_seed
+              format: plain
+            - label: Chunk size
+              rule: param
+              path: rank_chunk_size
+            - label: k_min
+              rule: param
+              path: rank_k_min
+            - label: Sensitivity analyses
+              rule: param
+              path: rank_sensitivity
+            - label: Loci tested (validated)
+              rule: n_rows
+              table: M04_rank_locus_tests
+              filter: {status: validated}
+        - file: M04_rank_locus_scores
+          code: H6
+          title: Threshold-free rank scores by poiGS
+          order: 2
+          caption: "Each point is a poiGS: T_l against K_l. Colour marks Westfall–Young maxT and BH adjusted p below alpha; the highest T_l loci are labelled."
+          core: true
+          view_label: By locus
+          result_tables:
+            - file: M04_rank_locus_tests
+              title: Highlighted loci
+              columns:
+                locus_display: locus_display
+                K_l: K_l
+                T_l: T_l
+                mean_percentile_u: mean_percentile_u
+                p: p
+                p_adj: p_adj
+                p_maxT: p_maxT
+                significant: significant
+                significant_maxT: significant_maxT
+              filter:
+                any_true: [significant, significant_maxT]
+              top_n: {by: T_l, "n": {param: rank_n_label_loci}, decreasing: true}
+              max_rows: 40
+          data_tables: [M04_rank_Q_contributions, M04_rank_pairwise_concordance, M04_rank_matrix]
+          run_details:
+            - label: Permutations B
+              rule: param
+              path: n_permutations
+            - label: Rank-test seed
+              rule: param
+              path: rank_permutation_seed
+              format: plain
+            - label: Labelled loci (highest T_l)
+              rule: param
+              path: rank_n_label_loci
+      tables:
+        - file: M04_rank_global_tests
+          title: Rank test, global statistics
+          caption: "Q_high (primary), C_global and M_max (auxiliary), plus zero and length sensitivity rows."
+        - file: M04_rank_global_null_distribution
+          title: Rank test null distribution
+          caption: "Q_high, C_global and M_max in each permutation of the main analysis."
+        - file: M04_rank_locus_tests
+          title: Rank test by poiGS
+          caption: "Per-poiGS T_l, K_l and mean within-species percentile."
+        - file: M04_rank_Q_contributions
+          title: Q_high contributions
+          caption: "Share of Q_high from each poiGS, max(T_l, 0)^2 / Q_high."
+        - file: M04_rank_pairwise_concordance
+          title: Species-pair rank concordance
+          caption: "Pearson r of within-species percentiles for each species pair (exploratory)."
+        - file: M04_rank_matrix
+          title: Rank matrix
+          caption: "Species × poiGS frequency, midrank, percentile u and normal score z."
+
+M05_hotspot_ideogram:
+  sections:
+    - id: A
+      title: "A Chromosome map"
+      question: "Where do hotspot loci sit on each plastome?"
+      figures:
+        - file: M05_chromosome_hotspot_ideogram
+          code: I1
+          title: Hotspot ideogram
+          order: 1
+          caption: "CDS and poiGS hotspots drawn on each plastome with optional IR boundaries. Circles: CDS hotspots in the CDS colour, poiGS hotspots in the IGS colour; dark triangles: IR boundaries; species sharing per hotspot is in the marker table. Bars are labelled with species short names (genus initial + epithet; see the chromosome mapping table)."
+          core: true
+          view_label: Ideogram
+          data_tables: [M05_hotspot_markers, M05_hotspot_summary]
+          run_details:
+            - label: Hotspot sources
+              rule: param
+              path: hotspot_sources
+            - label: IR boundaries
+              rule: param
+              path: show_ir_boundaries
+            - label: Species
+              rule: n_distinct
+              table: M05_hotspot_markers
+              column: species
+            - label: Empty chromosomes
+              rule: file_text
+              table: M05_scope_notes
+      tables:
+        - file: M05_hotspot_markers
+          title: Hotspot markers
+          caption: "Coordinates and sharing scores for markers drawn on the ideogram."
+        - file: M05_hotspot_summary
+          title: Map summary
+          caption: "Counts of CDS and poiGS markers per species and genome region."
+
+reporting:
+  sections:
+    - id: S
+      title: "S Summary figure"
+      question: "What does the whole analysis show, from variation to hotspot positions?"
+      figures:
+        - file: summary_figure
+          code: S1
+          title: Summary figure
+          order: 1
+          caption: "One summary figure that follows the four questions from top to bottom. Every panel plots a result table written by the selected runs; nothing is recomputed. The draft legend names what each panel shows."
+          core: true
+          view_label: "Page 1"
+          data_tables: [summary_figure_sources]
+        - file: summary_figure_p2
+          code: S2
+          title: Summary figure, page 2
+          order: 2
+          caption: "Continuation of the summary figure when the panels do not fit on one A4 page."
+          core: true
+          view_label: "Page 2"
+          data_tables: [summary_figure_sources]
+      tables:
+        - file: summary_figure_sources
+          title: Panel sources
+          caption: "For each panel: the run, the table and the columns it was drawn from."

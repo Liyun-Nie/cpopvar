@@ -1,0 +1,7 @@
+Species,Type,Gene,Minimum,Maximum,Length,Intervals
+Demo_alpha,gene,matK,100,400,301,1
+Demo_alpha,CDS,matK,100,400,301,1
+Demo_alpha,exon,matK,100,400,301,1
+Demo_beta,gene,matK,100,400,301,1
+Demo_beta,CDS,matK,100,400,301,1
+Demo_beta,exon,matK,100,400,301,1

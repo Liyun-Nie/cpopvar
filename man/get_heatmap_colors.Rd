@@ -4,10 +4,12 @@
 \alias{get_heatmap_colors}
 \title{Create heatmap color gradient}
 \usage{
-get_heatmap_colors(type = "hotspot")
+get_heatmap_colors(type = "hotspot", config = NULL)
 }
 \arguments{
 \item{type}{Type of heatmap colors to generate}
+
+\item{config}{Run configuration list, or \code{NULL} for the defaults.}
 }
 \value{
 Vector of color values

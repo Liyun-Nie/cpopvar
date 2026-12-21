@@ -163,283 +163,62 @@ generate_universal_dual_factor_comparison <- function(plot_data,
     p <- p + 
       ggplot2::geom_point(alpha = alpha_scheme$point_main, 
                           size = 1.0, 
-                          position = ggplot2::position_jitterdodge(dodge.width = 0.8, jitter.width = 0.2)) +
+                          position = ggplot2::position_jitterdodge(dodge.width = 0.8, jitter.width = 0.2, seed = 1)) +
       ggplot2::scale_fill_manual(values = colors) +
       ggplot2::scale_color_manual(values = colors)
     
-    # ============================================
-    # INTELLIGENT ADAPTIVE STATISTICAL ENGINE
-    # ============================================
     statistical_results <- list()
-    
-    # Step 1: Prerequisite Testing (Diagnostic Phase)
-    log_message("=== INTELLIGENT STATISTICAL ENGINE: DIAGNOSTIC PHASE ===")
-    
-    diagnostic_results <- list()
-    use_parametric <- FALSE
-    
-    if (length(factor1_levels) >= 2 && length(factor2_levels) >= 2) {
-      tryCatch({
-        # Test 1: Homogeneity of Variance (Levene's Test)
-        if (requireNamespace("car", quietly = TRUE)) {
-          levene_formula <- as.formula(paste(freq_col, "~", factor1, "*", factor2))
-          levene_result <- car::leveneTest(levene_formula, data = filtered_data)
-          diagnostic_results$levene_test <- levene_result
-          homogeneity_ok <- levene_result$`Pr(>F)`[1] >= significance_level
-          diagnostic_results$homogeneity_ok <- homogeneity_ok
-          log_message(sprintf("Levene's Test for Homogeneity: p = %.6f (%s)", 
-                             levene_result$`Pr(>F)`[1], 
-                             ifelse(homogeneity_ok, "PASSED", "FAILED")))
-        } else {
-          log_message("car package not available, assuming homogeneity violated", level = "warning")
-          homogeneity_ok <- FALSE
-          diagnostic_results$homogeneity_ok <- FALSE
-        }
-        
-        # Test 2: Normality Testing (Shapiro-Wilk for each interaction group)
-        filtered_data$interaction_group <- interaction(filtered_data[[factor1]], filtered_data[[factor2]])
-        unique_groups <- unique(filtered_data$interaction_group)
-        normality_results <- list()
-        normality_ok <- TRUE
-        
-        log_message(sprintf("Testing normality for %d interaction groups...", length(unique_groups)))
-        
-        for (group in unique_groups) {
-          group_data <- filtered_data[filtered_data$interaction_group == group, ]
-          if (nrow(group_data) >= 3) {  # Minimum sample size for Shapiro-Wilk
-            shapiro_result <- stats::shapiro.test(group_data[[freq_col]])
-            normality_results[[as.character(group)]] <- shapiro_result
-            if (shapiro_result$p.value < significance_level) {
-              normality_ok <- FALSE
-              log_message(sprintf("Group %s: Shapiro-Wilk p = %.6f (FAILED)", group, shapiro_result$p.value))
-            }
-          } else {
-            log_message(sprintf("Group %s: Insufficient data (n=%d) for normality test", group, nrow(group_data)))
-            normality_ok <- FALSE  # Conservative approach
-          }
-        }
-        
-        diagnostic_results$normality_tests <- normality_results
-        diagnostic_results$normality_ok <- normality_ok
-        
-        # Decision Logic: IF (Levene's p < 0.05) OR (Any Shapiro-Wilk p < 0.05) THEN Non-parametric
-        use_parametric <- homogeneity_ok && normality_ok
-        diagnostic_results$statistical_pathway <- ifelse(use_parametric, "parametric", "non-parametric")
-        
-        log_message(sprintf("=== DECISION: %s pathway selected ===", 
-                           ifelse(use_parametric, "PARAMETRIC (ANOVA)", "NON-PARAMETRIC (Kruskal-Wallis)")))
-        
-      }, error = function(e) {
-        log_message(sprintf("Diagnostic testing failed: %s. Defaulting to non-parametric.", e$message), level = "warning")
-        use_parametric <- FALSE
-        diagnostic_results$error <- e$message
-        diagnostic_results$statistical_pathway <- "non-parametric"
-      })
-      
-      # Step 2: Execute Selected Statistical Pathway
-      statistical_results$diagnostic <- diagnostic_results
-      
-      if (use_parametric) {
-        # ========== PARAMETRIC PATHWAY: ANOVA + TukeyHSD ==========
-        log_message("Executing PARAMETRIC pathway: Two-way ANOVA + TukeyHSD")
-        tryCatch({
-          aov_formula <- as.formula(paste(freq_col, "~", factor1, "*", factor2))
-          aov_result <- stats::aov(aov_formula, data = filtered_data)
-          statistical_results$anova_test <- summary(aov_result)
-          statistical_results$pathway <- "parametric"
-          
-          # Check interaction effect significance
-          anova_summary <- statistical_results$anova_test
-          if (is.list(anova_summary) && length(anova_summary) > 0) {
-            anova_table <- anova_summary[[1]]
-            if (is.data.frame(anova_table) && !is.null(rownames(anova_table))) {
-              interaction_term <- paste(factor1, factor2, sep = ":")
-              if (interaction_term %in% rownames(anova_table)) {
-                interaction_pvalue <- anova_table[interaction_term, "Pr(>F)"]
-                statistical_results$interaction_pvalue <- interaction_pvalue
-                
-                # Perform TukeyHSD if interaction is significant
-                if (!is.na(interaction_pvalue) && interaction_pvalue < significance_level) {
-                  log_message(sprintf("Significant interaction detected (p = %.6f). Performing TukeyHSD post-hoc.", interaction_pvalue))
-                  tukey_result <- stats::TukeyHSD(aov_result)
-                  statistical_results$interaction_pairwise <- tukey_result
-                  statistical_results$interaction_significant <- TRUE
-                } else {
-                  statistical_results$interaction_significant <- FALSE
-                  log_message(sprintf("Interaction not significant (p = %.6f). No post-hoc needed.", interaction_pvalue))
-                }
-              }
-            }
-          }
-        }, error = function(e) {
-          log_message(sprintf("Parametric analysis failed: %s", e$message), level = "error")
-          statistical_results$parametric_error <- e$message
-        })
-        
-      } else {
-        # ========== NON-PARAMETRIC PATHWAY: Proper Two-Way Factorial Analysis ==========
-        log_message("Executing NON-PARAMETRIC pathway: Two-way factorial analysis with separate main effects")
-        tryCatch({
-          # Test main effect of factor1
-          factor1_kruskal <- stats::kruskal.test(filtered_data[[freq_col]], filtered_data[[factor1]])
-          statistical_results$factor1_main_effect <- factor1_kruskal
-          log_message(sprintf("Main effect %s: Kruskal-Wallis p = %.6f", factor1, factor1_kruskal$p.value))
-          
-          # Test main effect of factor2
-          factor2_kruskal <- stats::kruskal.test(filtered_data[[freq_col]], filtered_data[[factor2]])
-          statistical_results$factor2_main_effect <- factor2_kruskal
-          log_message(sprintf("Main effect %s: Kruskal-Wallis p = %.6f", factor2, factor2_kruskal$p.value))
-          
-          # For interaction testing in non-parametric context, we use the interaction groups approach
-          # but acknowledge this is a limitation of non-parametric factorial analysis
-          filtered_data$interaction_group <- interaction(filtered_data[[factor1]], filtered_data[[factor2]])
-          interaction_kruskal <- stats::kruskal.test(filtered_data[[freq_col]], filtered_data$interaction_group)
-          statistical_results$overall_test <- interaction_kruskal  # This represents the omnibus test
-          statistical_results$pathway <- "non-parametric"
-          
-          log_message(sprintf("Interaction analysis (omnibus): Kruskal-Wallis p = %.6f", interaction_kruskal$p.value))
-          
-          # Determine which effects are significant and perform post-hoc tests
-          significant_effects <- list()
-          
-          # Post-hoc for factor1 main effect
-          if (factor1_kruskal$p.value < significance_level) {
-            log_message(sprintf("Significant main effect for %s (p = %.6f).", factor1, factor1_kruskal$p.value))
-            
-            # Only perform Dunn's test if factor1 has more than 2 levels
-            if (length(factor1_levels) > 2) {
-              log_message(sprintf("Performing Dunn's test for %s main effect.", factor1))
-              if (requireNamespace("FSA", quietly = TRUE)) {
-                factor1_dunn <- FSA::dunnTest(filtered_data[[freq_col]], 
-                                            filtered_data[[factor1]],
-                                            method = "bh")
-                statistical_results$factor1_pairwise <- factor1_dunn
-                significant_effects$factor1 <- TRUE
-                log_message(sprintf("Factor1 Dunn's test: %d pairwise comparisons", 
-                                   ifelse(is.data.frame(factor1_dunn$res), nrow(factor1_dunn$res), 0)))
-              }
-            } else {
-              log_message(sprintf("Factor %s has only 2 levels. Kruskal-Wallis result equivalent to Wilcoxon test. No post-hoc comparison needed.", factor1))
-              statistical_results$factor1_pairwise <- list(message = "Dunn's test not applicable for 2 groups (equivalent to Wilcoxon test).")
-              significant_effects$factor1 <- FALSE
-            }
-          } else {
-            significant_effects$factor1 <- FALSE
-          }
-          
-          # Post-hoc for factor2 main effect
-          if (factor2_kruskal$p.value < significance_level) {
-            log_message(sprintf("Significant main effect for %s (p = %.6f).", factor2, factor2_kruskal$p.value))
-            
-            # Only perform Dunn's test if factor2 has more than 2 levels
-            if (length(factor2_levels) > 2) {
-              log_message(sprintf("Performing Dunn's test for %s main effect.", factor2))
-              if (requireNamespace("FSA", quietly = TRUE)) {
-                factor2_dunn <- FSA::dunnTest(filtered_data[[freq_col]], 
-                                            filtered_data[[factor2]],
-                                            method = "bh")
-                statistical_results$factor2_pairwise <- factor2_dunn
-                significant_effects$factor2 <- TRUE
-                log_message(sprintf("Factor2 Dunn's test: %d pairwise comparisons", 
-                                   ifelse(is.data.frame(factor2_dunn$res), nrow(factor2_dunn$res), 0)))
-              }
-            } else {
-              log_message(sprintf("Factor %s has only 2 levels. Kruskal-Wallis result equivalent to Wilcoxon test. No post-hoc comparison needed.", factor2))
-              statistical_results$factor2_pairwise <- list(message = "Dunn's test not applicable for 2 groups (equivalent to Wilcoxon test).")
-              significant_effects$factor2 <- FALSE
-            }
-          } else {
-            significant_effects$factor2 <- FALSE
-          }
-          
-          # Post-hoc for interaction (if overall test is significant)
-          if (interaction_kruskal$p.value < significance_level) {
-            log_message(sprintf("Significant overall effect (p = %.6f). Performing interaction Dunn's test.", interaction_kruskal$p.value))
-            if (requireNamespace("FSA", quietly = TRUE)) {
-              interaction_dunn <- FSA::dunnTest(filtered_data[[freq_col]], 
-                                              filtered_data$interaction_group,
-                                              method = "bh")
-              statistical_results$interaction_pairwise <- interaction_dunn
-              statistical_results$interaction_significant <- TRUE
-              log_message(sprintf("Interaction Dunn's test: %d pairwise comparisons", 
-                                 ifelse(is.data.frame(interaction_dunn$res), nrow(interaction_dunn$res), 0)))
-            }
-          } else {
-            statistical_results$interaction_significant <- FALSE
-          }
-          
-          statistical_results$significant_effects <- significant_effects
-          
-        }, error = function(e) {
-          log_message(sprintf("Non-parametric analysis failed: %s", e$message), level = "error")
-          statistical_results$nonparametric_error <- e$message
-        })
-      }
+    log_message("=== DUAL-FACTOR SIMPLE EFFECTS: P within each S level ===")
+    se <- m02_dual_simple_effects(
+      filtered_data, factor1, factor2, freq_col, significance_level
+    )
+    statistical_results$pathway <- "simple_effects"
+    statistical_results$simple_effects <- se
+    statistical_results$diagnostic <- se$diagnostic
+    if (nrow(se$overall) > 0L) {
+      log_message(sprintf(
+        "Simple effects: %d S levels tested; %d pairwise comparisons (BH across figure)",
+        nrow(se$overall), nrow(se$pairs)
+      ))
     } else {
-      log_message("Insufficient factor levels for dual-factor analysis", level = "warning")
+      log_message("Insufficient P levels within S strata for simple-effect tests", level = "warning")
       statistical_results$insufficient_factors <- TRUE
     }
-        
-    # Add statistical comparison annotations to plot
-    if (requireNamespace("ggpubr", quietly = TRUE) && 
-        !is.null(statistical_results) && 
-        length(statistical_results) > 0) {
-      
+
+    plot_subtitle <- NULL
+    if (nrow(se$pairs) > 0L || nrow(se$overall) > 0L) {
       tryCatch({
-        # Add overall test result based on pathway used
-        if (!is.null(statistical_results$pathway)) {
-          test_method <- ifelse(statistical_results$pathway == "parametric", "anova", "kruskal.test")
-          
-          p <- p + ggpubr::stat_compare_means(
-            ggplot2::aes(group = .data[[factor1]]), 
-            method = test_method,
-            label = "p.signif",
-            label.y = max(filtered_data[[freq_col]], na.rm = TRUE) * 1.1,
-            size = 3,
-            hide.ns = FALSE
-          )
-          
-          # Add pairwise comparisons for factor1 if reasonable number of levels
-          if (length(factor1_levels) >= 2 && length(factor1_levels) <= 4) {
-            comparison_list <- utils::combn(factor1_levels, 2, simplify = FALSE)
-            
-            if (length(comparison_list) <= 6) {
-              pairwise_method <- ifelse(statistical_results$pathway == "parametric", "t.test", "wilcox.test")
-              
-              p <- p + ggpubr::stat_compare_means(
-                comparisons = comparison_list,
-                method = pairwise_method,
-                step.increase = 0.1,
-                label = "p.signif",
-                hide.ns = FALSE,
-                tip.length = 0.01
-              )
-            }
-          }
+        y_max <- max(filtered_data[[freq_col]], na.rm = TRUE)
+        spec <- m02_simple_effect_brackets(
+          se$pairs, se$s_levels, factor1_levels, colors, y_max,
+          alpha = significance_level
+        )
+        if (!is.null(spec$data) && nrow(spec$data) > 0L) {
+          p <- p +
+            m02_bracket_layers(
+              spec$data$xmin, spec$data$xmax, spec$data$y.position, spec$data$p.signif,
+              colour = spec$data$colour, text_size = 3.2, linewidth = 0.55
+            ) +
+            ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.10)))
         }
+        n_sig <- spec$n_sig %||% 0L
+        plot_subtitle <- sprintf(
+          "Simple effects of %s within %s \u00b7 %d significant pair(s) (BH)",
+          factor1, factor2, n_sig
+        )
       }, error = function(e) {
         log_message(sprintf("Plot annotation failed: %s", e$message), level = "warning")
       })
     }
     
     # Apply unified theme (Rule #12 - Unified Color System)
-    theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"
-    base_size <- config$visualization_settings$theme_and_sizing$base_size %||% 14
-    theme_settings <- get_application_theme(theme_name, NULL, base_size)
+    theme_settings <- cpop_plot_theme(config)
     
     # Create informative labels (using base R)
     factor1_display <- tools::toTitleCase(gsub("_", " ", factor1))
     factor2_display <- tools::toTitleCase(gsub("_", " ", factor2))
     
-    # Build a title that includes the statistical method
-    statistical_method <- "Intelligent Adaptive Engine"
-    if (!is.null(statistical_results$pathway)) {
-      if (statistical_results$pathway == "parametric") {
-        statistical_method <- "ANOVA (parametric pathway)"
-      } else if (statistical_results$pathway == "non-parametric") {
-        statistical_method <- "Kruskal-Wallis (non-parametric pathway)"
-      }
-    }
+    statistical_method <- "simple effects (P within S)"
     
     # Sample sizes for factor1 levels (x-axis labels)
     factor1_counts <- filtered_data %>%
@@ -465,16 +244,15 @@ generate_universal_dual_factor_comparison <- function(plot_data,
       theme_settings +
       ggplot2::labs(
         title = plot_title,
-        subtitle = NULL,         # Remove subtitle to avoid redundancy
+        subtitle = plot_subtitle,
         x = factor1_display,
         y = "Frequency per Kilobase", 
         fill = factor2_display,
-        color = factor2_display,
-        caption = NULL           # Remove caption (now in title)
+        color = factor2_display
       ) +
       ggplot2::scale_x_discrete(labels = enhanced_x_labels) +
       ggplot2::theme(
-        axis.text.x = ggplot2::element_text(angle = 45, hjust = 1),
+        axis.text.x = m02_axis_text_x(factor1_levels),
         legend.position = "right"
       )
     
@@ -597,6 +375,7 @@ generate_universal_dual_factor_comparison <- function(plot_data,
       factor1_levels = factor1_levels,
       factor2_levels = factor2_levels,
       total_observations = nrow(filtered_data),
+      n_species = length(unique(as.character(filtered_data$species))),
       original_observations = nrow(plot_data),
       factorial_design = paste0(length(factor1_levels), "x", length(factor2_levels)),
       significance_level = significance_level

@@ -51,9 +51,10 @@ check_plot_conversion_dependencies <- function(
     required = required,
     missing = missing,
     message = paste0(
-      "Plot conversion cannot start because optional package(s) are missing: ",
+      "Optional package(s) not installed: ",
       paste(missing, collapse = ", "),
-      ". Install them in the R library used to run cpopvar with ",
+      ". PNG previews of new runs are written while the figures are drawn, so these packages are only needed ",
+      "to convert PDF files that have no PNG yet (for example from older runs). To install them: ",
       install_hint,
       ". PDF plots were preserved and no raster conversion was attempted."
     )
@@ -70,7 +71,11 @@ check_plot_conversion_dependencies <- function(
 #' @param session_id Session identifier for logging
 #' @return List of conversion results
 #' @export
-convert_plots_for_reporting <- function(plots_dir, config, session_id = NULL) {
+#' @param package_available Function that tells whether a package is installed; replaceable for tests.
+convert_plots_for_reporting <- function(plots_dir, config, session_id = NULL,
+                                        package_available = function(package) {
+                                          requireNamespace(package, quietly = TRUE)
+                                        }) {
   
   log_message("=== Starting Plot Format Conversion ===")
   log_message(sprintf("Plots directory: %s", plots_dir))
@@ -92,17 +97,6 @@ convert_plots_for_reporting <- function(plots_dir, config, session_id = NULL) {
     ))
   }
 
-  dependency_check <- check_plot_conversion_dependencies(export_formats)
-  if (!dependency_check$ok) {
-    log_message(dependency_check$message, level = "error")
-    return(list(
-      success = FALSE,
-      total_converted = 0,
-      total_failed = 0,
-      missing_packages = dependency_check$missing,
-      error = dependency_check$message
-    ))
-  }
 
   log_message(sprintf("Export formats: %s", paste(export_formats, collapse = ", ")))
   
@@ -136,13 +130,53 @@ convert_plots_for_reporting <- function(plots_dir, config, session_id = NULL) {
   conversion_results <- list()
   total_converted <- 0
   total_failed <- 0
+  total_skipped <- 0
+  unconverted_files <- character(0)
+  missing_packages <- character(0)
   
-  # Process each format
+  # Process each format. Plots are normally written as PNG next to the PDF
+  # while the analysis runs, so only a PDF whose raster file is missing or
+  # older than the PDF needs the (slow, optional-package) conversion.
   for (format in export_formats) {
-    log_message(sprintf("Converting to %s format...", toupper(format)))
-    
+    raster <- format %in% c("png", "jpg", "jpeg")
+    needed <- if (raster) {
+      pdf_files[!vapply(pdf_files, plot_raster_is_current, logical(1), format = format)]
+    } else {
+      pdf_files
+    }
+    total_skipped <- total_skipped + (length(pdf_files) - length(needed))
+
+    if (length(needed) == 0L) {
+      log_message(sprintf(
+        "All %d PDF plots already have a %s file, skipping conversion",
+        length(pdf_files), toupper(format)
+      ))
+      conversion_results[[format]] <- list(
+        format = format, success_count = 0, failure_count = 0, converted_files = character(0)
+      )
+      next
+    }
+
+    if (raster) {
+      dependency_check <- check_plot_conversion_dependencies(format, package_available)
+      if (!dependency_check$ok) {
+        log_message(sprintf(
+          "%d plot(s) have no %s preview and cannot be converted because the optional package(s) %s are not installed: %s. The PDF files are kept; open them directly, or install the package(s) to convert them.",
+          length(needed), toupper(format), paste(dependency_check$missing, collapse = " / "),
+          paste(basename(needed), collapse = ", ")
+        ), level = "warning")
+        unconverted_files <- c(unconverted_files, needed)
+        missing_packages <- union(missing_packages, dependency_check$missing)
+        conversion_results[[format]] <- list(
+          format = format, success_count = 0, failure_count = 0, converted_files = character(0)
+        )
+        next
+      }
+    }
+
+    log_message(sprintf("Converting %d plot(s) to %s format...", length(needed), toupper(format)))
     format_results <- convert_to_format(
-      pdf_files = pdf_files,
+      pdf_files = needed,
       target_format = format,
       config = viz_config
     )
@@ -153,20 +187,34 @@ convert_plots_for_reporting <- function(plots_dir, config, session_id = NULL) {
   }
   
   # Summary
-  log_message(sprintf("Conversion complete: %d files converted, %d failed", 
-                     total_converted, total_failed))
+  log_message(sprintf(
+    "Conversion complete: %d files converted, %d already current, %d failed, %d left as PDF only",
+    total_converted, total_skipped, total_failed, length(unconverted_files)
+  ))
   
   conversion_success <- total_failed == 0
   return(list(
     success = conversion_success,
     total_converted = total_converted,
     total_failed = total_failed,
+    total_skipped = total_skipped,
+    unconverted_files = unconverted_files,
+    missing_packages = missing_packages,
     error = if (conversion_success) NULL else sprintf(
       "%d plot conversion(s) failed. See the session log for details.",
       total_failed
     ),
     by_format = conversion_results
   ))
+}
+
+# TRUE when the raster file next to a PDF exists and is not older than it.
+plot_raster_is_current <- function(pdf_path, format) {
+  out <- sub("\\.pdf$", paste0(".", format), pdf_path, ignore.case = TRUE)
+  if (!file.exists(out)) {
+    return(FALSE)
+  }
+  isTRUE(file.mtime(out) >= file.mtime(pdf_path) - 2)
 }
 
 #' Convert PDF files to a specific format
@@ -245,6 +293,15 @@ convert_pdf_to_png <- function(pdf_path, png_path, config) {
   
   # Write PNG
   magick::image_write(img, png_path, format = "png", quality = 100)
+
+  # Thumbnail for the result page (job process only; the UI does no image work)
+  thumb <- cpop_thumb_path(png_path)
+  if (!is.null(thumb) && !file.exists(thumb)) {
+    dir.create(dirname(thumb), recursive = TRUE, showWarnings = FALSE)
+    try(magick::image_write(
+      magick::image_scale(img, paste0(cpop_thumb_width_px(), "x")), thumb, format = "png"
+    ), silent = TRUE)
+  }
   
   # Verify file was created
   if (!file.exists(png_path)) {

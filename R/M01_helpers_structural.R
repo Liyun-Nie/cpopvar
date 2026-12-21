@@ -81,34 +81,23 @@ generate_chromosome_distribution_analysis <- function(filtered_data,
     )
     
     if (ordering_result$success) {
-      species_list <- ordering_result$species_order
-      log_message(sprintf("Applied user-defined species ordering: %s", 
+      kept <- intersect(ordering_result$species_order, species_list)
+      if (length(kept)) species_list <- kept
+      log_message(sprintf("Applied user-defined species ordering: %s",
                          paste(species_list, collapse = ", ")))
     } else {
       log_message(sprintf("Using default species order: %s", ordering_result$message))
     }
 
-    # V20 ENHANCEMENT: Extract custom_label_mapping
     custom_label_mapping <- ordering_result$custom_label_mapping
-    
-    # V20 FIX: Check if custom labels should be used (task-level parameter only)
-    use_custom_labels <- FALSE
-    if (!is.null(task_params$use_custom_labels)) {
-      use_custom_labels <- task_params$use_custom_labels
-      log_message(sprintf("M01: use_custom_labels = %s (from task parameters)", use_custom_labels))
-    }
-    
-    # Create species-to-Chr mapping
-    # If custom labels are enabled and available, use them; otherwise use numeric IDs
-    if (use_custom_labels && !is.null(custom_label_mapping)) {
-      species_id_mapping <- custom_label_mapping[species_list]
-      log_message(sprintf("M01: Using custom labels for Chr column: %s", 
-                         paste(head(species_id_mapping, 3), collapse = ", ")))
-    } else {
-      species_id_mapping <- setNames(as.character(seq_along(species_list)), species_list)
-      log_message("M01: Using numeric IDs for Chr column")
-    }
+    short_labels <- species_short_labels(species_list, custom_label_mapping)
+    species_id_mapping <- setNames(as.character(seq_along(species_list)), species_list)
+    log_message("M01: Using numeric IDs for RIdeogram Chr column; SVG labels use short names")
     log_message(sprintf("Created species mapping for %d species", length(species_id_mapping)))
+    task_params$chr_short_labels <- setNames(
+      unname(short_labels[species_list]),
+      as.character(species_id_mapping)
+    )
 
     # Extract display mode
     display_mode <- get_task_parameter(task_params, config, "chromosome_display_mode", "full")
@@ -185,21 +174,16 @@ generate_chromosome_distribution_analysis <- function(filtered_data,
     }
 
     # V20 ENHANCEMENT: Output species-chromosome mapping (supports custom_label)
-    species_chr_mapping <- data.frame(
-      Chr = as.character(species_id_mapping),
-      Species_Name = names(species_id_mapping),
-      Karyotype_Length = karyotype_data$End,
-      Display_Mode = display_mode,
-      stringsAsFactors = FALSE
-    )
-    
     mapping_file_path <- file.path(m01_output_dir, "M01_species_chromosome_mapping.txt")
-    write.table(species_chr_mapping, 
-                file = mapping_file_path, 
-                sep = "\t", 
-                row.names = FALSE, 
-                quote = FALSE)
-    log_message(sprintf("M01: Saved species-chromosome mapping"))
+    write_species_chromosome_mapping(
+      mapping_file_path,
+      species = names(species_id_mapping),
+      chr_ids = as.character(species_id_mapping),
+      short_labels = short_labels,
+      karyotype_length = karyotype_data$End,
+      display_mode = display_mode
+    )
+    log_message("M01: Saved species-chromosome mapping")
 
     # Pre-calculate densities
     density_snp <- scoped_data %>%
@@ -221,6 +205,18 @@ generate_chromosome_distribution_analysis <- function(filtered_data,
         window_size = window_size
       )
     write.csv(density_indel, file.path(m01_output_dir, "M01_indel_density.csv"), row.names = FALSE)
+
+    window_summary <- m01_density_window_summary(
+      density_snp = density_snp,
+      density_indel = density_indel,
+      regions_data = genome_regions_data,
+      species_map = species_id_mapping,
+      window_size = window_size
+    )
+    if (!is.null(window_summary) && nrow(window_summary) > 0) {
+      write.csv(window_summary, file.path(m01_output_dir, "M01_density_window_summary.csv"), row.names = FALSE)
+      log_message(sprintf("Saved window density summary: %d rows", nrow(window_summary)))
+    }
     
     # Create region markers
     marker_data <- NULL
@@ -228,7 +224,8 @@ generate_chromosome_distribution_analysis <- function(filtered_data,
       marker_data <- create_region_marker_data(
         regions_data = genome_regions_data,
         species_id_mapping = species_mapping_df,
-        display_mode = display_mode
+        display_mode = display_mode,
+        config = config
       )
       write.csv(marker_data, file.path(m01_output_dir, "M01_region_markers.csv"), row.names = FALSE)
     }
@@ -318,7 +315,8 @@ generate_chromosome_distribution_analysis <- function(filtered_data,
 #' @param display_mode "full" or "IRA_only"
 #' @return Data frame formatted for RIdeogram markers
 #' @keywords internal
-create_region_marker_data <- function(regions_data, species_id_mapping, display_mode = "full") {
+create_region_marker_data <- function(regions_data, species_id_mapping, display_mode = "full", config = NULL) {
+  ir_col <- cpop_hex6(cpop_style(config)$observe)
   
   merged_data <- merge(regions_data, species_id_mapping, by = "species")
   merged_data <- merged_data[!is.na(merged_data$ir_start), ]
@@ -339,7 +337,7 @@ create_region_marker_data <- function(regions_data, species_id_mapping, display_
         Chr   = c(row$species_id, row$species_id),
         Start = c(row$ir_start, row$ir_end),
         End   = c(row$ir_start, row$ir_end),
-        color = c("#FF7F0EFF", "#FF7F0EFF"),
+        color = c(ir_col, ir_col),
         stringsAsFactors = FALSE
       )
     } else {
@@ -353,7 +351,7 @@ create_region_marker_data <- function(regions_data, species_id_mapping, display_
         Chr   = c(row$species_id, row$species_id, row$species_id, row$species_id),
         Start = c(row$ir_start, row$ir_end, irb_start, irb_end),
         End   = c(row$ir_start, row$ir_end, irb_start, irb_end),
-        color = c("#FF7F0EFF", "#FF7F0EFF", "#FF7F0EFF", "#FF7F0EFF"),
+        color = c(ir_col, ir_col, ir_col, ir_col),
         stringsAsFactors = FALSE
       )
     }
@@ -367,5 +365,88 @@ create_region_marker_data <- function(regions_data, species_id_mapping, display_
   log_message(sprintf("M01: Created %d markers (%d per species) in '%s' mode", 
                       nrow(final_marker_data), markers_per_species, display_mode))
   return(final_marker_data)
+}
+
+#' Summarise sliding-window density already computed for the map plots
+#'
+#' Pure helper. Does not recompute densities.
+#' @keywords internal
+m01_density_window_summary <- function(density_snp, density_indel, regions_data,
+                                       species_map, window_size) {
+  id_to_species <- stats::setNames(names(species_map), as.character(species_map))
+  summarise_one <- function(dens, var_type) {
+    if (is.null(dens) || !is.data.frame(dens) || nrow(dens) == 0L) {
+      return(NULL)
+    }
+    dens$species <- unname(id_to_species[as.character(dens$Chr)])
+    dens$species[is.na(dens$species)] <- as.character(dens$Chr)[is.na(dens$species)]
+    dens$mid <- (as.numeric(dens$Start) + as.numeric(dens$End)) / 2
+    dens$region <- m01_window_region_label(dens$species, dens$mid, regions_data)
+    by_sp <- split(dens, dens$species, drop = TRUE)
+    rows <- lapply(by_sp, function(d) {
+        i_max <- which.max(as.numeric(d$Value))
+        if (length(i_max) == 0L || is.na(i_max)) {
+          return(NULL)
+        }
+        n_var <- sum(as.numeric(d$Variant_Count), na.rm = TRUE)
+        share <- function(lab) {
+          if (!is.finite(n_var) || n_var <= 0) {
+            return(NA_real_)
+          }
+          100 * sum(as.numeric(d$Variant_Count)[d$region == lab], na.rm = TRUE) / n_var
+        }
+        data.frame(
+          species = d$species[[1]],
+          var_type = var_type,
+          window_size = window_size,
+          n_windows = nrow(d),
+          median_density = stats::median(as.numeric(d$Value), na.rm = TRUE),
+          max_density = as.numeric(d$Value)[[i_max]],
+          max_start = as.numeric(d$Start)[[i_max]],
+          max_end = as.numeric(d$End)[[i_max]],
+          max_region = d$region[[i_max]],
+          pct_LSC = share("LSC"),
+          pct_IR = share("IR"),
+          pct_SSC = share("SSC"),
+          stringsAsFactors = FALSE
+        )
+      })
+    rows <- Filter(Negate(is.null), rows)
+    if (length(rows)) do.call(rbind, rows) else NULL
+  }
+  parts <- Filter(Negate(is.null), list(
+    summarise_one(density_snp, "snp"),
+    summarise_one(density_indel, "INDEL")
+  ))
+  if (length(parts) == 0L) {
+    return(data.frame())
+  }
+  do.call(rbind, parts)
+}
+
+m01_window_region_label <- function(species, mid, regions_data) {
+  n <- length(mid)
+  out <- rep(NA_character_, n)
+  if (is.null(regions_data) || !is.data.frame(regions_data) || nrow(regions_data) == 0L) {
+    return(out)
+  }
+  for (i in seq_len(n)) {
+    sp <- as.character(species[[i]])
+    row <- regions_data[as.character(regions_data$species) == sp, , drop = FALSE]
+    if (nrow(row) == 0L) {
+      next
+    }
+    x <- mid[[i]]
+    if (is.finite(row$lsc_start[[1]]) && x >= row$lsc_start[[1]] && x <= row$lsc_end[[1]]) {
+      out[[i]] <- "LSC"
+    } else if (is.finite(row$ir_start[[1]]) && x >= row$ir_start[[1]] && x <= row$ir_end[[1]]) {
+      out[[i]] <- "IR"
+    } else if (is.finite(row$ssc_start[[1]]) && x >= row$ssc_start[[1]] && x <= row$ssc_end[[1]]) {
+      out[[i]] <- "SSC"
+    } else {
+      out[[i]] <- "other"
+    }
+  }
+  out
 }
 

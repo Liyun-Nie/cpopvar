@@ -1,15 +1,15 @@
 cff-version: 1.2.0
 title: cpopvar
 message: >-
-  Please cite this software and the associated article when article metadata
-  becomes available.
+  If you use cpopvar, please cite the version you used.
 type: software
 authors:
   - family-names: Nie
     given-names: Liyun
     orcid: https://orcid.org/0000-0002-5288-0041
-version: 0.9.0
-date-released: 2026-09-21
+version: 1.0.0
+# date-released and doi: to be added on release.
+# doi: <v1.0.0 DOI: to be added on release>
 license: MIT
 repository-code: https://github.com/Liyun-Nie/cpopvar
 url: https://github.com/Liyun-Nie/cpopvar

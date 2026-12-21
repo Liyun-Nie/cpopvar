@@ -15,6 +15,9 @@ generate_dual_enrichment_plots <- function(dual_enrichment_results,
     
     # Get structured color palette (V4 architecture)
     plot_colors <- get_color_palette(config, "dual_enrichment")
+    enrich_point <- cpop_style(config)$seq(point = TRUE)
+    enrich_low <- enrich_point[[1]]
+    enrich_high <- enrich_point[[2]]
     
     # Get parameters
     max_categories <- get_task_parameter(task_params, config, "max_categories", 15)
@@ -52,8 +55,8 @@ generate_dual_enrichment_plots <- function(dual_enrichment_results,
             ) +
             scale_color_gradient(
               name = "-log10(FDR)",
-              low = plot_colors[["gradient"]][1], 
-              high = plot_colors[["gradient"]][2],
+              low = enrich_low, 
+              high = enrich_high,
               breaks = pretty(-log10(plot_data$p_adjusted), n = 4)
             ) +
             ggplot2::labs(
@@ -64,7 +67,7 @@ generate_dual_enrichment_plots <- function(dual_enrichment_results,
               y = "Gene Category"
             ) +
             # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-{ theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; get_application_theme(theme_name) } +
+cpop_plot_theme(config) +
             guides(
               size = guide_legend(override.aes = list(alpha = 1)),
               color = guide_colorbar(override.aes = list(alpha = 1))
@@ -108,8 +111,8 @@ generate_dual_enrichment_plots <- function(dual_enrichment_results,
             ) +
             scale_color_gradient(
               name = "-log10(FDR)",
-              low = plot_colors[["gradient"]][1], 
-              high = plot_colors[["gradient"]][2],
+              low = enrich_low, 
+              high = enrich_high,
               breaks = pretty(-log10(plot_data$p_adjusted), n = 4)
             ) +
             ggplot2::labs(
@@ -120,7 +123,7 @@ generate_dual_enrichment_plots <- function(dual_enrichment_results,
               y = "Gene Category"
             ) +
             # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-{ theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; get_application_theme(theme_name) } +
+cpop_plot_theme(config) +
             guides(
               size = guide_legend(override.aes = list(alpha = 1)),
               color = guide_colorbar(override.aes = list(alpha = 1))
@@ -160,8 +163,7 @@ generate_dual_enrichment_plots <- function(dual_enrichment_results,
       if (requireNamespace("gridExtra", quietly = TRUE)) {
         main_plot <- gridExtra::arrangeGrob(
           plots$core_shared, plots$private,
-          nrow = 1, ncol = 2,
-          top = "Functional Enrichment Analysis: Core Shared vs Private Hotspot Genes"
+          nrow = 1, ncol = 2
         )
       } else {
         main_plot <- plots$core_shared  # Default to core shared if gridExtra not available

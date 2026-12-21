@@ -1,6 +1,6 @@
 Package: cpopvar
 Title: Chloroplast Population Variation Analysis
-Version: 0.9.0
+Version: 1.0.0
 Authors@R: c(
     person("Liyun", "Nie",
            role = c("aut", "cre"),
@@ -10,8 +10,10 @@ Authors@R: c(
 Description: Configuration-driven tools for analysing chloroplast genome
     population variation. The backend preprocesses and filters variant data,
     normalises variant frequencies, and provides exploratory, comparative,
-    hotspot, enrichment, and plastome ideogram analyses. This development
-    candidate does not include the retired Shiny workbench.
+    hotspot, enrichment, and plastome ideogram analyses. The package includes
+    a local Shiny workbench, started with run_cpopvar_app(), and a summary
+    figure that combines the results of a complete workflow, available from
+    build_summary_figures() and from the Report page of the workbench.
 License: MIT + file LICENSE
 URL: https://github.com/Liyun-Nie/cpopvar
 BugReports: https://github.com/Liyun-Nie/cpopvar/issues
@@ -37,6 +39,7 @@ Imports:
     purrr,
     readr,
     RIdeogram,
+    rsvg,
     rlang,
     scales,
     stats,
@@ -48,6 +51,8 @@ Imports:
     utils,
     yaml
 Suggests:
+    bslib,
+    callr,
     corrplot,
     cowplot,
     data.table,
@@ -59,10 +64,13 @@ Suggests:
     here,
     magick,
     pdftools,
+    pkgload,
     plotly,
     png,
     RColorBrewer,
     rtracklayer,
+    shiny,
+    systemfonts,
     testthat (>= 3.0.0),
     viridis,
     withr

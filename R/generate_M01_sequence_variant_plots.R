@@ -41,42 +41,20 @@ generate_sn_ratio_barplot <- function(species_stats, output_file, config) {
   
   p <- ggplot2::ggplot(species_stats, ggplot2::aes(
     x = species, 
-    y = sn_ratio,
-    fill = sn_ratio
+    y = sn_ratio
   )) +
-    ggplot2::geom_col() +
-    # Add significance stars next to the bars
-    ggplot2::geom_text(
-      ggplot2::aes(label = significance, y = sn_ratio), 
-      hjust = -0.3, 
-      vjust = 0.5, 
-      color = "black", 
-      size = 4
-    ) +
-    ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "red", linewidth = 0.5) +
-    ggplot2::scale_fill_gradient2(
-      low = "#2166AC", mid = "white", high = "#B2182B",
-      midpoint = 1,
-      name = "S/N Ratio"
-    ) +
+    ggplot2::geom_col(fill = cpop_style(config)$accent) +
+    ggplot2::guides(fill = "none") +
     ggplot2::labs(
       title = "Synonymous/Nonsynonymous (S/N) Ratio by Species",
-      subtitle = "Dashed line: neutral expectation (S/N = 1); Stars: binomial test significance",
+      subtitle = "Uncorrected ratio (pseudocount as set); 1 is not the neutral expectation.\nbar = S / (N + CDS SNP annotation pseudocount)",
       x = "Species",
-      y = "S/N Ratio"
-    ) +
-    # ADDED: Significance legend annotation (aligned with M05)
-    ggplot2::annotate(
-      "text",
-      x = -Inf, y = Inf,
-      label = "Significance levels: *** p < 0.001, ** p < 0.01, * p < 0.05",
-      hjust = -0.05, vjust = 1.5,
-      size = 3, color = "gray30"
+      y = "S/N ratio"
     ) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 10, height = 8, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 10, height = 8, device = cpopvar_pdf_device)
   
   return(invisible(NULL))
 }
@@ -105,18 +83,17 @@ generate_syn_vs_nonsyn_scatter <- function(species_stats, output_file, config) {
     y = nonsynonymous,
     label = species
   )) +
-    ggplot2::geom_point(size = 3, alpha = 0.7, color = "#1F77B4") +
-    ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red", linewidth = 0.5) +
+    ggplot2::geom_point(size = 3, alpha = 0.7, color = cpop_style(config)$accent) +
     ggrepel::geom_text_repel(size = 3, max.overlaps = 20) +
     ggplot2::labs(
       title = "Synonymous vs Nonsynonymous Sites",
-      subtitle = "Points above line: More nonsynonymous; Points below line: More synonymous",
+      subtitle = "Counts of synonymous and non-synonymous CDS SNP sites per species",
       x = "Number of Synonymous Sites",
       y = "Number of Nonsynonymous Sites"
     ) +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 8, height = 7, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 8, height = 7, device = cpopvar_pdf_device)
   
   return(invisible(NULL))
 }
@@ -168,9 +145,7 @@ generate_site_type_composition_barplot <- function(site_classification, output_f
   )) +
     ggplot2::geom_col(position = "stack") +
     ggplot2::scale_fill_manual(
-      values = c("synonymous" = "#4CAF50", 
-                 "nonsynonymous" = "#F44336", 
-                 "mixed" = "#FFC107"),
+      values = cpop_colors_for_levels(cpop_style(config), c("synonymous", "nonsynonymous", "mixed")),
       labels = c("Synonymous", "Nonsynonymous", "Mixed"),
       name = "Site Type"
     ) +
@@ -181,9 +156,9 @@ generate_site_type_composition_barplot <- function(site_classification, output_f
       y = "Number of Sites"
     ) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 10, height = 8, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 10, height = 8, device = cpopvar_pdf_device)
   
   return(invisible(NULL))
 }
@@ -220,10 +195,10 @@ generate_snp_indel_count_barplot <- function(species_stats, output_file, config)
       y = "Number of Sites",
       fill = "Variant Type"
     ) +
-    ggplot2::theme_classic() +
+    cpop_plot_theme(config) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   
-  ggplot2::ggsave(
+  cpop_ggsave(
     output_file, p,
     width = 12, height = 6, dpi = 300,
     device = cpopvar_pdf_device
@@ -247,18 +222,18 @@ generate_snp_indel_ratio_lineplot <- function(species_stats, output_file, config
   
   # Use the M05 source colors; a later color-system audit should route these through get_color_palette()
   p <- ggplot2::ggplot(species_stats, ggplot2::aes(x = species, y = snp_indel_ratio, group = 1)) +
-    ggplot2::geom_line(color = "#4DBBD5FF", size = 1) +
-    ggplot2::geom_point(color = "#E64B35FF", size = 3) +
-    ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "gray50") +
+    ggplot2::geom_line(color = cpop_style(config)$accent, size = 1) +
+    ggplot2::geom_point(color = cpop_style(config)$observe, size = 3) +
+    ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "grey60") +
     ggplot2::labs(
       title = "IGS SNP/INDEL Ratio by Species",
       x = "Species",
       y = "SNP/INDEL Ratio"
     ) +
-    ggplot2::theme_classic() +
+    cpop_plot_theme(config) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1))
   
-  ggplot2::ggsave(
+  cpop_ggsave(
     output_file, p,
     width = 12, height = 6, dpi = 300,
     device = cpopvar_pdf_device
@@ -292,10 +267,10 @@ generate_indel_length_boxplot <- function(indel_data, output_file, config, min_i
       x = "Species",
       y = "INDEL Length (bp)"
     ) +
-    ggplot2::theme_classic() +
+    cpop_plot_theme(config) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   
-  ggplot2::ggsave(
+  cpop_ggsave(
     output_file, p,
     width = 12, height = 6, dpi = 300,
     device = cpopvar_pdf_device
@@ -320,9 +295,9 @@ generate_indel_length_histogram <- function(indel_data, output_file, config, min
       x = "INDEL Length (bp)",
       y = "Count"
     ) +
-    ggplot2::theme_classic()
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(
+  cpop_ggsave(
     output_file, p,
     width = 10, height = 6, dpi = 300,
     device = cpopvar_pdf_device
@@ -363,14 +338,14 @@ generate_indel_summary_comparison_plot <- function(species_stats_filtered, outpu
   plot_data$metric <- factor(plot_data$metric, levels = names(metric_labels))
   
   p <- ggplot2::ggplot(plot_data, ggplot2::aes(x = species, y = value)) +
-    ggplot2::geom_col(fill = "#4DBBD5FF", alpha = 0.7) +
+    ggplot2::geom_col(fill = cpop_style(config)$accent, alpha = 0.7) +
     ggplot2::facet_wrap(~ metric, scales = "free_y", ncol = 2, 
                        labeller = ggplot2::as_labeller(metric_labels)) +
     ggplot2::labs(title = "INDEL Summary Statistics by Species", x = "Species", y = "Value") +
-    ggplot2::theme_bw() +
+    cpop_plot_theme(config) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   
-  ggplot2::ggsave(
+  cpop_ggsave(
     output_file, p,
     width = 14, height = 10, dpi = 300,
     device = cpopvar_pdf_device
@@ -416,7 +391,7 @@ generate_shared_indel_upset_plot <- function(upset_matrix, output_file, config) 
         upset_df,
         nsets = ncol(upset_df),
         order.by = "freq",
-        sets.bar.color = "#4575B4",
+        sets.bar.color = cpop_style(config)$accent,
         mainbar.y.label = "Shared INDEL Sequences",
         sets.x.label = "Total Sequences per Species",
         sets = rev(colnames(upset_df)),
@@ -433,6 +408,10 @@ generate_shared_indel_upset_plot <- function(upset_matrix, output_file, config) 
         grDevices::dev.off(which = opened_device)
       }
     }
+  )
+  cpop_save_png_copy(
+    output_file, 14, 8,
+    draw = function() print(plot_obj, newpage = FALSE)
   )
   
   return(output_file)
@@ -453,8 +432,8 @@ generate_species_clustering_dendrogram <- function(hc, output_file, config) {
     {
       plot(
         hc,
-        main = "Species Clustering Based on Shared INDEL Sequences (Jaccard Similarity)",
-        sub = "UPGMA clustering using Jaccard distance",
+        main = NULL,
+        sub = "",
         xlab = "Species",
         ylab = "Jaccard Distance (1 - Similarity)",
         cex = 0.8
@@ -465,6 +444,19 @@ generate_species_clustering_dendrogram <- function(hc, output_file, config) {
       if (!is.null(open_devices) && opened_device %in% open_devices) {
         grDevices::dev.off(which = opened_device)
       }
+    }
+  )
+  cpop_save_png_copy(
+    output_file, 10, 8,
+    draw = function() {
+      plot(
+        hc,
+        main = NULL,
+        sub = "",
+        xlab = "Species",
+        ylab = "Jaccard Distance (1 - Similarity)",
+        cex = 0.8
+      )
     }
   )
   
@@ -503,7 +495,7 @@ generate_indel_length_histogram_filtered <- function(indel_data, output_file, co
   p <- ggplot2::ggplot(indel_data_filtered, ggplot2::aes(x = indel_length, fill = indel_type)) +
     ggplot2::geom_histogram(binwidth = 1, alpha = 0.7, position = "stack") +
     ggplot2::scale_fill_manual(
-      values = c("insertion" = "#4575B4", "deletion" = "#D73027"),
+      values = cpop_colors_for_levels(cpop_style(config), c("insertion", "deletion")),
       name = "INDEL Type"
     ) +
     ggplot2::facet_wrap(~species, scales = "free_y", ncol = 3) +
@@ -513,9 +505,9 @@ generate_indel_length_histogram_filtered <- function(indel_data, output_file, co
       x = "INDEL Length (bp)",
       y = "Count"
     ) +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 14, height = 12, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 14, height = 12, device = cpopvar_pdf_device)
   
   return(invisible(NULL))
 }
@@ -590,7 +582,10 @@ generate_indel_length_boxplot_comparison <- function(species_stats_all, species_
   )) +
     ggplot2::geom_col(position = "dodge") +
     ggplot2::scale_fill_manual(
-      values = c("All INDELs" = "#ABDDA4", "Filtered (>=2 bp)" = "#2B83BA"),
+      values = stats::setNames(
+        c(cpop_style(config)$neutral$line, cpop_class_color(cpop_style(config), "INDEL")),
+        c("All INDELs", sprintf("Filtered (>=%d bp)", min_indel_length))
+      ),
       name = "Dataset"
     ) +
     ggplot2::labs(
@@ -600,9 +595,9 @@ generate_indel_length_boxplot_comparison <- function(species_stats_all, species_
       y = "Mean INDEL Length (bp)"
     ) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 10, height = 8, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 10, height = 8, device = cpopvar_pdf_device)
   
   return(invisible(NULL))
 }
@@ -650,8 +645,17 @@ generate_genome_region_sn_ratio_barplot <- function(region_stats, output_file, c
   region_stats$genome_region <- factor(region_stats$genome_region, 
                                        levels = c("LSC", "IRB", "SSC", "IRA"))
   
-  # Order species
-  region_stats <- apply_species_ordering(region_stats, config$species_order)
+  if (is.null(species_order) && is.character(config$species_order)) {
+    region_stats <- apply_species_ordering(
+      region_stats, config$species_order, "species"
+    )
+    if (is.factor(region_stats$species)) {
+      region_stats$species <- factor(
+        region_stats$species,
+        levels = rev(levels(region_stats$species))
+      )
+    }
+  }
   
   # Generate the bar plot with fixed bin width
   p <- ggplot2::ggplot(
@@ -659,7 +663,8 @@ generate_genome_region_sn_ratio_barplot <- function(region_stats, output_file, c
     ggplot2::aes(
       x = species, 
       y = sn_ratio, 
-      fill = genome_region
+      fill = genome_region,
+      group = genome_region
     )
   ) +
     ggplot2::geom_col(
@@ -668,42 +673,18 @@ generate_genome_region_sn_ratio_barplot <- function(region_stats, output_file, c
     ) +
     ggplot2::scale_fill_manual(
       values = get_color_palette(config, "genome_region"),
-      name = "Genome Region",
-      labels = c("LSC" = "LSC", "IRB" = "IRB", "SSC" = "SSC", "IRA" = "IRA")
+      name = "Genome region"
     ) +
     ggplot2::labs(
       title = "Synonymous/Nonsynonymous Ratio by Genome Region",
-      subtitle = "CDS SNPs grouped by LSC/SSC/IR regions (* p<0.05, ** p<0.01, *** p<0.001)",
+      subtitle = "Uncorrected ratio (pseudocount as set); 1 is not the neutral expectation.\nbar = S / (N + genome-region-stats pseudocount)",
       x = "Species",
-      y = "S/N Ratio (Synonymous / Nonsynonymous)"
+      y = "S/N ratio (synonymous / nonsynonymous)"
     ) +
-    ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "grey50", alpha = 0.7) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
-  
-  # Add significance markers
-  if ("significance" %in% names(region_stats)) {
-    # Calculate y positions for significance labels (slightly above the bars)
-    max_ratio <- max(region_stats$sn_ratio, na.rm = TRUE)
-    label_y <- max_ratio * 1.05
-    
-    # Filter for significant results
-    sig_data <- region_stats %>%
-      dplyr::filter(significance != "ns")
-    
-    if (nrow(sig_data) > 0) {
-      p <- p + ggplot2::geom_text(
-        data = sig_data,
-        ggplot2::aes(x = species, y = label_y, label = significance, group = genome_region),
-        size = 4,
-        hjust = 0,
-        position = ggplot2::position_dodge(width = 0.9),
-        inherit.aes = FALSE
-      )
-    }
-  }
-  
-  ggplot2::ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
+    cpop_plot_theme(config)
+
+  cpop_ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved S/N ratio by genome region barplot to: %s", output_file))
   return(p)
@@ -769,9 +750,7 @@ generate_genome_region_site_type_composition <- function(region_stats, output_fi
     ggplot2::geom_col(position = "stack") +
     ggplot2::facet_wrap(~ genome_region, ncol = 1, scales = "free_y") +
     ggplot2::scale_fill_manual(
-      values = c("synonymous" = "#4CAF50", 
-                 "nonsynonymous" = "#F44336", 
-                 "mixed" = "#FFC107"),
+      values = cpop_colors_for_levels(cpop_style(config), c("synonymous", "nonsynonymous", "mixed")),
       labels = c("Synonymous", "Nonsynonymous", "Mixed"),
       name = "Site Type"
     ) +
@@ -782,9 +761,9 @@ generate_genome_region_site_type_composition <- function(region_stats, output_fi
       y = "Number of Sites"
     ) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 12, height = 14, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 12, height = 14, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved site type composition by genome region to: %s", output_file))
   return(p)
@@ -815,7 +794,6 @@ generate_genome_region_syn_vs_nonsyn_scatter <- function(region_stats, output_fi
     label = species
   )) +
     ggplot2::geom_point(size = 3, alpha = 0.7) +
-    ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
     ggrepel::geom_text_repel(
       size = 3,
       max.overlaps = 20,
@@ -833,9 +811,9 @@ generate_genome_region_syn_vs_nonsyn_scatter <- function(region_stats, output_fi
       x = "Number of Synonymous Sites",
       y = "Number of Nonsynonymous Sites"
     ) +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved syn vs nonsyn scatter by genome region to: %s", output_file))
   return(p)
@@ -903,9 +881,9 @@ generate_genome_region_snp_indel_ratio_plot <- function(region_stats, output_fil
     ) +
     ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "grey50", alpha = 0.7) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved SNP/INDEL ratio by genome region barplot to: %s", output_file))
   return(p)
@@ -975,10 +953,10 @@ generate_genome_region_snp_indel_count_barplot <- function(region_stats, output_
       x = "Species",
       y = "Number of Sites"
     ) +
-    ggplot2::theme_classic() +
+    cpop_plot_theme(config) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1))
   
-  ggplot2::ggsave(output_file, p, width = 14, height = 12, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 14, height = 12, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved SNP/INDEL count barplot by genome region to: %s", output_file))
   return(p)
@@ -1037,10 +1015,8 @@ generate_genome_region_site_type_composition <- function(region_stats, output_fi
   present_site_types <- unique(plot_data$site_type)
   
   # Get colors for site types (only for those present)
-  all_site_type_colors <- c(
-    "synonymous" = "#4CAF50",      # Green
-    "nonsynonymous" = "#F44336",   # Red
-    "mixed" = "#FFC107"            # Amber
+  all_site_type_colors <- cpop_colors_for_levels(
+    cpop_style(config), c("synonymous", "nonsynonymous", "mixed")
   )
   site_type_colors <- all_site_type_colors[names(all_site_type_colors) %in% present_site_types]
   
@@ -1067,9 +1043,9 @@ generate_genome_region_site_type_composition <- function(region_stats, output_fi
       y = "Number of Sites"
     ) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 16, height = 10, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 16, height = 10, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved site type composition by genome region to: %s", output_file))
   return(p)
@@ -1100,7 +1076,6 @@ generate_genome_region_syn_vs_nonsyn_scatter <- function(region_stats, output_fi
     shape = genome_region
   )) +
     ggplot2::geom_point(size = 3, alpha = 0.7) +
-    ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
     ggplot2::scale_color_manual(
       values = get_color_palette(config, "genome_region"),
       name = "Genome Region"
@@ -1117,14 +1092,14 @@ generate_genome_region_syn_vs_nonsyn_scatter <- function(region_stats, output_fi
     ) +
     ggplot2::labs(
       title = "Synonymous vs Nonsynonymous Sites by Genome Region",
-      subtitle = "Dashed line represents S/N ratio = 1",
+      subtitle = "Counts of synonymous and non-synonymous CDS SNP sites by genome region",
       x = "Nonsynonymous Sites",
       y = "Synonymous Sites"
     ) +
-    get_application_theme(config) +
+    cpop_plot_theme(config) +
     ggplot2::theme(legend.position = "right")
   
-  ggplot2::ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 12, height = 10, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved syn vs nonsyn scatter by genome region to: %s", output_file))
   return(p)
@@ -1184,9 +1159,9 @@ generate_genome_region_snp_indel_ratio_lineplot <- function(region_stats, output
     ) +
     ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "grey50", alpha = 0.7) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1)) +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 14, height = 8, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 14, height = 8, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved SNP/INDEL ratio lineplot by genome region to: %s", output_file))
   return(p)
@@ -1259,9 +1234,9 @@ generate_genome_region_snp_indel_count_barplot <- function(region_stats, output_
       y = "Number of Variants"
     ) +
     ggplot2::coord_flip() +
-    get_application_theme(config)
+    cpop_plot_theme(config)
   
-  ggplot2::ggsave(output_file, p, width = 16, height = 10, device = cpopvar_pdf_device)
+  cpop_ggsave(output_file, p, width = 16, height = 10, device = cpopvar_pdf_device)
   
   log_message(sprintf("Saved SNP/INDEL count barplot by genome region to: %s", output_file))
   return(p)

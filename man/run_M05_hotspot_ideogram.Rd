@@ -49,7 +49,7 @@ This module performs the following steps:
 
 Dependencies:
 \itemize{
-\item M03_hotspot: Must complete successfully to generate M03_core_shared_hotspots.csv
-\item M04_igs_hotspot: Must complete successfully to generate M04_core_shared_poigs_hotspots.csv
+\item Hotspot tables selected by \code{hotspot_sources} (default both CDS and IGS).
+\item Paths default to this session's M03/M04 outputs and may be overridden.
 }
 }

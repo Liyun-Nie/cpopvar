@@ -1,0 +1,164 @@
+# Runtime defaults for UI-exposed keys. Source of numeric values for the
+# interface; the catalog does not duplicate these numbers.
+# Nested paths must match analysis_tasks as consumed by cpopvar_config().
+
+analysis_tasks:
+  preprocessing:
+    enabled: true
+  filtering:
+    parameters:
+      thresholds:
+        snp: 3
+        INDEL: 3
+        complex: 3
+        mnp: 3
+  normalization:
+    parameters:
+      frequency_unit: 1000
+      rna_aggregation: true
+      generate_summary: true
+  M01_distribution:
+    parameters:
+      data_scoping:
+        target_region_types: ["CDS", "IGS", "intron", "RNA"]
+        target_var_types: ["snp", "INDEL", "complex", "mnp"]
+      enabled_submodules:
+        - foundational
+        - structural_relational
+        - sequence_variants
+      outlier_rule: IQR_1.5
+      outlier_detection: true
+      sequence_variants:
+        cds_snp_annotation:
+          enabled: true
+          majority_rule_threshold: 0.65
+          pseudocount: 1
+          min_sites_per_gene: 1
+        igs_variant_features:
+          enabled: true
+          pseudocount: 1
+          min_indel_length: 1
+          min_species_for_sharing: 3
+        genome_region_stats:
+          enabled: true
+          majority_rule_threshold: 0.65
+          pseudocount: 1
+      structural_relational:
+        chromosome_distribution:
+          enabled: true
+          use_custom_labels: false
+          chromosome_display_mode: IRA_only
+          window_size: 2000
+          plot_modes:
+            - snp_vs_indel
+            - snp_vs_regions
+            - indel_vs_regions
+        poigs_gene_correlation:
+          enabled: true
+          min_pairs_per_species: 1
+          significance_level: 0.05
+          fdr_correction: true
+  M02_comparative:
+    parameters:
+      analysis_mode: by_all_types
+      data_scoping:
+        target_genome_regions: ["LSC", "IRA", "SSC"]
+        target_region_types: ["CDS", "IGS", "intron"]
+        target_var_types: ["snp", "INDEL", "complex", "mnp"]
+      single_factor:
+        - region_type
+        - var_type
+        - genome_region
+      dual_factor:
+        - ["region_type", "var_type"]
+        - ["genome_region", "var_type"]
+        - ["genome_region", "region_type"]
+        - ["Phylogeny", "var_type"]
+        - ["Life_form", "var_type"]
+        - ["Status", "var_type"]
+        - ["var_type", "region_type"]
+        - ["Phylogeny", "region_type"]
+        - ["Life_form", "region_type"]
+        - ["Status", "region_type"]
+        - ["Phylogeny", "genome_region"]
+        - ["Life_form", "genome_region"]
+        - ["Status", "genome_region"]
+      significance_level: 0.05
+      test_framework: standard
+  M03_hotspot:
+    parameters:
+      data_scoping:
+        target_region_types: ["CDS"]
+        target_var_types: ["snp"]
+      frequency_percentile: 0.75
+      threshold_mode: absolute
+      min_species_ratio: 0.25
+      min_species_number: 3
+      alpha_level: 0.05
+      n_permutations: 9999
+      permutation_seed: 20251104
+      n_null_plot_loci: 6
+      rank_permutation_seed: 20260915
+      rank_chunk_size: 250
+      rank_k_min: 2
+      rank_min_overlap: 3
+      rank_sensitivity: true
+      rank_n_label_loci: 8
+      plot_types:
+        - global_heatmap
+        - global_pca
+        - upset
+        - hotspot_correlation
+        - dual_enrichment
+        - statistical_test
+        - rank_concordance
+  M04_igs_hotspot:
+    parameters:
+      data_scoping:
+        target_region_types: ["IGS"]
+        target_var_types: ["snp", "INDEL", "complex"]
+      hotspot_parameters:
+        frequency_percentile: 0.75
+        threshold_mode: absolute
+        min_species_ratio: 0.25
+        min_species_number: 3
+        n_permutations: 9999
+        permutation_seed: 20251104
+        n_null_plot_loci: 6
+        rank_permutation_seed: 20260915
+        rank_chunk_size: 250
+        rank_k_min: 2
+        rank_min_overlap: 3
+        rank_sensitivity: true
+        rank_n_label_loci: 8
+        alpha_level: 0.05
+      plot_types:
+        - global_heatmap
+        - core_heatmap
+        - upset
+        - statistical_test
+        - rank_concordance
+  M05_hotspot_ideogram:
+    parameters:
+      use_custom_labels: false
+      hotspot_sources: ["CDS", "IGS"]
+      show_ir_boundaries: true
+
+output_settings:
+  generate_report: false
+  save_intermediate: true
+
+visualization_settings:
+  palette: npg
+  theme: professional_light
+  base_size: 11
+  color_system:
+    default_palette:
+      selected: npg
+  output:
+    export_formats: ["png"]
+    png_dpi: 300
+    png_bg: white
+  theme_and_sizing:
+    theme: professional_light
+    base_size: 11

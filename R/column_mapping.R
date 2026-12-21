@@ -10,79 +10,209 @@
 
 # Load required libraries
 
+#' One field entry for [get_field_descriptions()]
+#' @param title Short title of the field.
+#' @param description Description of the field.
+#' @param examples Example values.
+#' @param data_type Expected data type of the field.
+#' @param required Whether the field is required.
+#' @param requirement Text describing when the field is required.
+#' @param example_column Name of an example column.
+#' @param notes Further notes shown with the field.
+cpop_field_desc <- function(title, description, examples, data_type,
+                            required, requirement, example_column, notes = "") {
+  list(
+    title = title,
+    description = description,
+    examples = examples,
+    data_type = data_type,
+    required = isTRUE(required),
+    requirement = requirement,
+    example_column = example_column,
+    notes = notes
+  )
+}
+
 #' Get field descriptions for interactive help
-#' 
-#' @param file_type Type of file
-#' @return List of field descriptions
-#' get_field_descriptions
+#'
+#' Field names and examples follow the packaged six-species tutorial
+#' (`cpopvar_example_data()` / table S1). Headers in a user's file may differ;
+#' map them on Input & QC.
+#'
+#' @param file_type One of `main_data`, `annotations`, `genome_regions`,
+#'   `group_info`, `species_order`, `gene_function_mapping`, or the legacy
+#'   mapping types `cds_lengths` and `region_info`.
+#' @return Named list of field descriptions
 #' @export
 get_field_descriptions <- function(file_type = "main_data") {
-  
+
   if (file_type == "main_data") {
     descriptions <- list(
-      sample_id = list(
-        title = "Sample unique identifier",
-        description = "Unique identifier for each sample, used for sample identification and counting",
-        examples = "CB579883, DQ073553, JN897307",
+      sample_id = cpop_field_desc(
+        title = "Sample identifier",
+        description = "Sample identifier. One row is one sample at one reference position.",
+        examples = "2",
         data_type = "character",
         required = TRUE,
-        notes = "Must ensure uniqueness, no duplicate values allowed"
+        requirement = "Required",
+        example_column = "sample_id"
       ),
-      species = list(
+      species = cpop_field_desc(
         title = "Species name",
-        description = "Species scientific name, used for data grouping and species-specific processing",
-        examples = "Glycine_max, Glycine_soja, Pisum_sativum",
+        description = "Species name; must match the companion tables.",
+        examples = "Glycine_max",
         data_type = "character",
         required = TRUE,
-        notes = "Must use underscore-connected scientific name format"
+        requirement = "Required",
+        example_column = "V2"
       ),
-      position = list(
-        title = "Genome position coordinate",
-        description = "Precise coordinate position of variant site in genome",
-        examples = "10245, 85467, 121456",
+      position = cpop_field_desc(
+        title = "Variant position",
+        description = "Variant position (bp) on the single-IR reference.",
+        examples = "8408",
         data_type = "integer",
         required = TRUE,
-        notes = "Used for IR coordinate conversion and heatmap analysis, typically ranges 1-200000"
+        requirement = "Required",
+        example_column = "V3"
       ),
-      variant_type = list(
+      var_type = cpop_field_desc(
         title = "Variant type",
-        description = "Specific type of variant, affects filtering threshold setting",
-        examples = "snp, ins, del, complex",
+        description = "Variant type: snp, ins, del, complex, or mnp.",
+        examples = "snp",
         data_type = "character",
         required = TRUE,
-        notes = "ins and del will be automatically merged as INDEL for statistical analysis"
+        requirement = "Required",
+        example_column = "V4",
+        notes = "When merging Snippy snps.tab, V2\u2013V15 match the 14 snps.tab columns in order."
       ),
-      ref_allele = list(
+      ref_allele = cpop_field_desc(
         title = "Reference allele",
-        description = "Nucleotide sequence at this site in reference genome",
-        examples = "A, T, C, G, AT, GC",
-        data_type = "character",
-        required = TRUE,
-        notes = "Can be single nucleotide or short sequence"
-      ),
-      alt_allele = list(
-        title = "Variant allele",
-        description = "Nucleotide sequence at this site in variant sample",
-        examples = "G, C, A, T, GC, AT",
-        data_type = "character",
-        required = TRUE,
-        notes = "Variant sequence corresponding to reference allele"
-      ),
-      var_location = list(
-        title = "Variant location type",
-        description = "Functional region type of variant site in genome",
-        examples = "CDS, intergenic, intron",
+        description = "Reference allele sequence.",
+        examples = "A",
         data_type = "character",
         required = FALSE,
-        notes = "Used for region-specific analysis, corresponds to V8 column in raw data"
+        requirement = "Needed for sequence-feature analysis",
+        example_column = "V5"
       ),
-      gene_name = list(
+      alt_allele = cpop_field_desc(
+        title = "Alternate allele",
+        description = "Alternate allele sequence.",
+        examples = "G",
+        data_type = "character",
+        required = FALSE,
+        requirement = "Needed for sequence-feature analysis",
+        example_column = "V6"
+      ),
+      region_type = cpop_field_desc(
+        title = "Feature type",
+        description = "Feature type at this site (for example CDS).",
+        examples = "CDS",
+        data_type = "character",
+        required = FALSE,
+        requirement = "Optional",
+        example_column = "V8"
+      ),
+      functional_annotation = cpop_field_desc(
+        title = "SnpEff effect annotation",
+        description = "SnpEff effect annotation used in sequence-feature analysis.",
+        examples = "synonymous_variant c.888A>G p.Val296Val",
+        data_type = "character",
+        required = FALSE,
+        requirement = "Needed for sequence-feature analysis",
+        example_column = "V12"
+      ),
+      gene = cpop_field_desc(
+        title = "Gene",
+        description = "Gene at this site.",
+        examples = "atpB",
+        data_type = "character",
+        required = FALSE,
+        requirement = "Optional",
+        example_column = "V14"
+      )
+    )
+  } else if (file_type == "annotations") {
+    descriptions <- list(
+      Name = cpop_field_desc(
+        title = "Feature name",
+        description = "Feature name. Preprocessing builds CDS, intron, RNA, and intergenic coordinates from this table.",
+        examples = "accD CDS",
+        data_type = "character",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "Name"
+      ),
+      `Sequence Name` = cpop_field_desc(
+        title = "Species name",
+        description = "Species name for this feature.",
+        examples = "Glycine_max",
+        data_type = "character",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "Sequence Name"
+      ),
+      Type = cpop_field_desc(
+        title = "Feature type",
+        description = "Feature type: CDS, exon, or intron.",
+        examples = "CDS",
+        data_type = "character",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "Type"
+      ),
+      Minimum = cpop_field_desc(
+        title = "Start coordinate",
+        description = "Start coordinate (bp).",
+        examples = "56900",
+        data_type = "integer",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "Minimum"
+      ),
+      Maximum = cpop_field_desc(
+        title = "End coordinate",
+        description = "End coordinate (bp).",
+        examples = "58198",
+        data_type = "integer",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "Maximum"
+      ),
+      Length = cpop_field_desc(
+        title = "Length",
+        description = "Length (bp).",
+        examples = "1299",
+        data_type = "integer",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "Length"
+      ),
+      `# Intervals` = cpop_field_desc(
+        title = "Interval count",
+        description = "Number of intervals.",
+        examples = "1",
+        data_type = "integer",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "# Intervals"
+      ),
+      gene = cpop_field_desc(
         title = "Gene name",
-        description = "Gene identifier where CDS variant is located",
-        examples = "matK, rbcL, atpF, ndhF",
+        description = "Gene name.",
+        examples = "accD",
+        data_type = "character",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "gene"
+      ),
+      Direction = cpop_field_desc(
+        title = "Strand",
+        description = "Strand direction.",
+        examples = "forward",
         data_type = "character",
         required = FALSE,
-        notes = "Only CDS variants have this information, used for gene-specific analysis, corresponds to V14 column in raw data"
+        requirement = "Optional",
+        example_column = "Direction"
       )
     )
   } else if (file_type == "cds_lengths") {
@@ -157,101 +287,183 @@ get_field_descriptions <- function(file_type = "main_data") {
     )
   } else if (file_type == "genome_regions") {
     descriptions <- list(
-      species = list(
+      species = cpop_field_desc(
         title = "Species name",
-        description = "Scientific name identifier of species",
-        examples = "Glycine_max, Pisum_sativum",
+        description = "Species name. One row per species; coordinates match the reference used for variant calling.",
+        examples = "Glycine_max",
         data_type = "character",
         required = TRUE,
-        notes = "Must match species name in main data file"
+        requirement = "Required",
+        example_column = "species"
       ),
-      LSC_start = list(
-        title = "LSCRegion start position",
-        description = "Large single copy region(Large Single Copy)start coordinate",
-        examples = "1, 1",
+      lsc_start = cpop_field_desc(
+        title = "LSC start",
+        description = "LSC start coordinate (bp).",
+        examples = "1",
         data_type = "integer",
         required = TRUE,
-        notes = "Usually starts from position 1 of genome"
+        requirement = "Required",
+        example_column = "lsc_start"
       ),
-      LSC_end = list(
-        title = "LSCRegion end position",
-        description = "Large single copy regionend coordinate",
-        examples = "83142, 76778",
+      lsc_end = cpop_field_desc(
+        title = "LSC end",
+        description = "LSC end coordinate (bp).",
+        examples = "83179",
         data_type = "integer",
         required = TRUE,
-        notes = "LSC region is usually the largest genome region"
+        requirement = "Required",
+        example_column = "lsc_end"
       ),
-      IR_start = list(
-        title = "IRRegion start position",
-        description = "Inverted repeat region(Inverted Repeat)start coordinate",
-        examples = "83143, 76779",
+      ir_start = cpop_field_desc(
+        title = "IRa start",
+        description = "IRa start coordinate (bp).",
+        examples = "83180",
         data_type = "integer",
         required = TRUE,
-        notes = "IRA and IRB have same length, system will auto-convert"
+        requirement = "Required",
+        example_column = "ir_start"
       ),
-      IR_end = list(
-        title = "IRRegion end position",
-        description = "Inverted repeat regionend coordinate",
-        examples = "108874, 101510",
+      ir_end = cpop_field_desc(
+        title = "IRa end",
+        description = "IRa end coordinate (bp).",
+        examples = "108753",
         data_type = "integer",
         required = TRUE,
-        notes = "Used for IRA to IRB coordinate conversion calculation"
+        requirement = "Required",
+        example_column = "ir_end"
       ),
-      SSC_start = list(
-        title = "SSCRegion start position",
-        description = "Small single copy region(Small Single Copy)start coordinate",
-        examples = "108875, 101511",
+      ssc_start = cpop_field_desc(
+        title = "SSC start",
+        description = "SSC start coordinate (bp).",
+        examples = "108754",
         data_type = "integer",
         required = TRUE,
-        notes = "SSC region is usually the smallest genome region"
+        requirement = "Required",
+        example_column = "ssc_start"
       ),
-      SSC_end = list(
-        title = "SSCRegion end position",
-        description = "Small single copy regionend coordinate",
-        examples = "121581, 114247",
+      ssc_end = cpop_field_desc(
+        title = "SSC end",
+        description = "SSC end coordinate (bp).",
+        examples = "126649",
         data_type = "integer",
         required = TRUE,
-        notes = "SSC end position is close to total genome length"
+        requirement = "Required",
+        example_column = "ssc_end"
       ),
-      special_handling = list(
-        title = "Special handling marker",
-        description = "Mark genome types requiring special handling",
-        examples = "IR_lacking_genome, normal",
+      total_length = cpop_field_desc(
+        title = "Complete plastome length",
+        description = "Complete plastome length including both IR copies.",
+        examples = "152222",
+        data_type = "integer",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "total_length"
+      ),
+      special_handling = cpop_field_desc(
+        title = "Special structure flag",
+        description = "Optional flag for unusual structure (for example missing IR). Empty in the six-species example.",
+        examples = "",
         data_type = "character",
         required = FALSE,
-        notes = "Species like Pisum_sativum lacking IR regions need marking"
+        requirement = "Optional",
+        example_column = "special_handling"
       )
     )
   } else if (file_type == "group_info") {
     descriptions <- list(
-      sample_id = list(
-        title = "Sample identifier",
-        description = "Sample ID corresponding to sample_id in main data file",
-        examples = "CB579883, DQ073553",
+      species = cpop_field_desc(
+        title = "Species name",
+        description = "Species name. One row per species. Remaining columns are optional comparison factors.",
+        examples = "Glycine_max",
         data_type = "character",
         required = TRUE,
-        notes = "Must exactly match sample ID in main data file"
+        requirement = "Required",
+        example_column = "species"
       ),
-      group_name = list(
-        title = "Group name",
-        description = "Main group category of samples",
-        examples = "Cultivated, Wild, Landrace",
-        data_type = "character",
-        required = TRUE,
-        notes = "Used for group comparison analysis"
-      ),
-      subgroup = list(
-        title = "Subgroup",
-        description = "More detailed group information(optional)",
-        examples = "Asia, America, Europe",
+      Phylogeny = cpop_field_desc(
+        title = "Phylogeny",
+        description = "Optional species attribute used as a comparison factor.",
+        examples = "Eudicots",
         data_type = "character",
         required = FALSE,
-        notes = "Can be used for more detailed stratified analysis"
+        requirement = "As needed for comparisons",
+        example_column = "Phylogeny"
+      ),
+      Life_form = cpop_field_desc(
+        title = "Life form",
+        description = "Optional species attribute used as a comparison factor.",
+        examples = "Herbaceous",
+        data_type = "character",
+        required = FALSE,
+        requirement = "As needed for comparisons",
+        example_column = "Life_form"
+      ),
+      Status = cpop_field_desc(
+        title = "Status",
+        description = "Optional species attribute used as a comparison factor.",
+        examples = "Cultivar",
+        data_type = "character",
+        required = FALSE,
+        requirement = "As needed for comparisons",
+        example_column = "Status"
       )
     )
+  } else if (file_type == "species_order") {
+    descriptions <- list(
+      species = cpop_field_desc(
+        title = "Species name",
+        description = "Species name. Row order is the display order in figures.",
+        examples = "Oryza_rufipogon",
+        data_type = "character",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "species"
+      ),
+      custom_label = cpop_field_desc(
+        title = "Display label",
+        description = "Optional plot label.",
+        examples = "O.ruf",
+        data_type = "character",
+        required = FALSE,
+        requirement = "Optional",
+        example_column = "custom_label"
+      )
+    )
+  } else if (file_type %in% c("gene_function_mapping", "gene_function_map")) {
+    descriptions <- list(
+      gene_id = cpop_field_desc(
+        title = "Gene name",
+        description = "Gene name; must match the annotation table. Used by M03 functional-category enrichment.",
+        examples = "accD",
+        data_type = "character",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "gene_id"
+      ),
+      functional_group = cpop_field_desc(
+        title = "Functional subcategory",
+        description = "Optional functional subcategory.",
+        examples = "Acetyl-CoA Carboxylase Subunit",
+        data_type = "character",
+        required = FALSE,
+        requirement = "Optional",
+        example_column = "functional_group"
+      ),
+      gene_category = cpop_field_desc(
+        title = "Functional category",
+        description = "Functional category.",
+        examples = "Other Functional Genes",
+        data_type = "character",
+        required = TRUE,
+        requirement = "Required",
+        example_column = "gene_category"
+      )
+    )
+  } else {
+    descriptions <- list()
   }
-  
-  return(descriptions)
+
+  descriptions
 }
 
 #' Generate smart column mapping suggestions with file type support

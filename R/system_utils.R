@@ -9,6 +9,136 @@
 
 # Note: Using null coalescing operator (%||%) exported from annotation_processing.R
 
+.cpopvar_log_state <- new.env(parent = emptyenv())
+.cpopvar_log_state$dropped <- 0L
+
+log_dropped_count <- function() {
+  as.integer(.cpopvar_log_state$dropped %||% 0L)
+}
+
+log_note_dropped <- function() {
+  .cpopvar_log_state$dropped <- log_dropped_count() + 1L
+  options(cpopvar.dropped_log_lines = log_dropped_count())
+  invisible(log_dropped_count())
+}
+
+log_clear_dropped <- function() {
+  .cpopvar_log_state$dropped <- 0L
+  options(cpopvar.dropped_log_lines = 0L)
+  invisible(0L)
+}
+
+log_drop_summary_line <- function(n = log_dropped_count()) {
+  timestamp <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+  sprintf("[%s] WARNING: Dropped %d log line(s) after failed file writes.", timestamp, as.integer(n))
+}
+
+#' Write one log line; treat permission/lock failures as FALSE, never warn.
+#' @param log_file Path of the log file.
+#' @param text Text to append to the log file.
+log_write_once <- function(log_file, text) {
+  lock_fail <- FALSE
+  ok <- tryCatch({
+    withCallingHandlers(
+      {
+        write(text, file = log_file, append = TRUE)
+        TRUE
+      },
+      warning = function(w) {
+        msg <- conditionMessage(w)
+        if (grepl("cannot open|Permission denied|cannot open the connection",
+                  msg, ignore.case = TRUE)) {
+          lock_fail <<- TRUE
+        }
+        invokeRestart("muffleWarning")
+      }
+    )
+  }, error = function(e) {
+    FALSE
+  })
+  isTRUE(ok) && !isTRUE(lock_fail)
+}
+
+#' Retry a log-file write; return TRUE on success, FALSE after giving up.
+#' @param log_file Path of the log file.
+#' @param text Text to append to the log file.
+#' @param max_tries Maximum number of write attempts.
+#' @param delays_ms Waiting times between attempts, in milliseconds.
+log_write_with_retry <- function(log_file, text, max_tries = 5L,
+                                 delays_ms = c(20, 40, 60, 80, 100)) {
+  tries <- max(1L, as.integer(max_tries))
+  delays <- as.numeric(delays_ms) / 1000
+  if (length(delays) < tries) {
+    delays <- c(delays, rep(delays[[length(delays)]], tries - length(delays)))
+  }
+  for (i in seq_len(tries)) {
+    if (isTRUE(log_write_once(log_file, text))) {
+      return(TRUE)
+    }
+    if (i < tries) {
+      Sys.sleep(delays[[i]])
+    }
+  }
+  FALSE
+}
+
+log_append_file <- function(log_file, text, max_tries = 5L) {
+  if (is.null(log_file) || !nzchar(as.character(log_file)[1])) {
+    return(invisible(FALSE))
+  }
+  wrote <- isTRUE(log_write_with_retry(log_file, text, max_tries = max_tries))
+  if (!wrote) {
+    log_note_dropped()
+    return(invisible(FALSE))
+  }
+  n <- log_dropped_count()
+  if (n > 0L) {
+    summary <- log_drop_summary_line(n)
+    if (isTRUE(log_write_with_retry(log_file, summary, max_tries = max_tries))) {
+      log_clear_dropped()
+    }
+  }
+  invisible(TRUE)
+}
+
+log_flush_dropped_summary <- function() {
+  n <- log_dropped_count()
+  if (n <= 0L) {
+    return(invisible(FALSE))
+  }
+  log_file <- getOption("shiny_workflow_log_file")
+  if (is.null(log_file) || !file.exists(dirname(log_file))) {
+    return(invisible(FALSE))
+  }
+  summary <- log_drop_summary_line(n)
+  if (isTRUE(log_write_with_retry(log_file, summary))) {
+    log_clear_dropped()
+    return(invisible(TRUE))
+  }
+  invisible(FALSE)
+}
+
+reg.finalizer(.cpopvar_log_state, function(e) {
+  n <- tryCatch(as.integer(e$dropped), error = function(...) 0L)
+  if (is.na(n) || n <= 0L) {
+    return(invisible(NULL))
+  }
+  log_file <- getOption("shiny_workflow_log_file")
+  if (is.null(log_file) || !nzchar(as.character(log_file)[1])) {
+    return(invisible(NULL))
+  }
+  if (!isTRUE(file.exists(dirname(log_file)))) {
+    return(invisible(NULL))
+  }
+  ts <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+  summary <- sprintf("[%s] WARNING: Dropped %d log line(s) after failed file writes.", ts, n)
+  tryCatch({
+    suppressWarnings(write(summary, file = log_file, append = TRUE))
+    e$dropped <- 0L
+  }, error = function(...) invisible(NULL))
+  invisible(NULL)
+}, onexit = TRUE)
+
 #' Setup logging for the analysis
 #' @param log_file Path to log file (if NULL, auto-generated)
 #' @param level Logging level (default: "INFO")
@@ -53,7 +183,7 @@ log_message <- function(message, level = "INFO", to_console = TRUE, session_id =
   }
   if (to_console) cat(log_entry, "\n")
   if (!is.null(log_file) && file.exists(dirname(log_file))) {
-      write(log_entry, file = log_file, append = TRUE)
+      log_append_file(log_file, log_entry)
   }
 }
 

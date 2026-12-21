@@ -72,7 +72,7 @@ analysis_tasks:
     enabled: false
 
 visualization_settings:
-  theme: "publication"
+  theme: "professional_light"
   color_system:
     default_palette:
       selected: "npg"

@@ -37,27 +37,39 @@ mytheme2 <- function() {
 }
 
 #' Get standardized color palette for region types
-get_region_type_colors <- function() {
-  c("CDS" = "#1f77b4", "IGS" = "#ff7f0e", "intron" = "#2ca02c")
+#' @param config Run configuration list, or `NULL` for the defaults.
+get_region_type_colors <- function(config = NULL) {
+  st <- cpop_style(config)
+  c("CDS" = unname(st$class[["CDS"]]), "IGS" = unname(st$class[["IGS"]]),
+    "intron" = unname(st$class[["intron"]]))
 }
 
 #' Get standardized color palette for variant types
-get_variant_type_colors <- function() {
-  c("SNP" = "#1f77b4", "INDEL" = "#ff7f0e", "complex" = "#2ca02c", "MNP" = "#9467bd")
+#' @param config Run configuration list, or `NULL` for the defaults.
+get_variant_type_colors <- function(config = NULL) {
+  st <- cpop_style(config)
+  c("SNP" = unname(st$class[["SNP"]]), "INDEL" = unname(st$class[["INDEL"]]),
+    "complex" = unname(st$class[["complex"]]), "MNP" = unname(st$class[["MNP"]]))
 }
 
 #' Get frequency-based color palette
-get_frequency_colors <- function() {
-  c("CDS_frequency" = "#1f77b4", "intergenic_frequency" = "#ff7f0e", "intron_frequency" = "#2ca02c")
+#' @param config Run configuration list, or `NULL` for the defaults.
+get_frequency_colors <- function(config = NULL) {
+  st <- cpop_style(config)
+  c("CDS_frequency" = unname(st$class[["CDS"]]),
+    "intergenic_frequency" = unname(st$class[["IGS"]]),
+    "intron_frequency" = unname(st$class[["intron"]]))
 }
 
 #' Create heatmap color gradient
 #' @param type Type of heatmap colors to generate
 #' @return Vector of color values
 #' @export
-get_heatmap_colors <- function(type = "hotspot") {
-  if (type == "hotspot") return(c("white", "yellow", "orange", "red"))
-  return(c("blue", "white", "red"))
+#' @param config Run configuration list, or `NULL` for the defaults.
+get_heatmap_colors <- function(type = "hotspot", config = NULL) {
+  st <- cpop_style(config)
+  if (type == "hotspot") return(st$seq())
+  st$div
 }
 
 #' Create explanatory subtitle for different plot types (Refactored for Compliance)
@@ -81,7 +93,6 @@ create_explanatory_subtitle <- function(plot_type, params_list = list()) {
 
     switch(plot_type,
         "heatmap" = paste("Normalized frequency per", params$frequency_unit, "bp"),
-        "hypergeometric" = paste("Significance level:", params$significance_level, "; Correction:", params$multiple_correction),
         "correlation" = paste("Correlation method:", params$correlation_method),
         "upset" = paste("Minimum degree:", params$upset_min_degree, "species"),
         "distribution" = paste("Outlier detection method:", params$outlier_method),

@@ -35,6 +35,18 @@ run_m02_comparative <- function(normalized_data,
   # Function dependencies are automatically loaded in R package context
   
   log_message(sprintf("=== M02 COMPARATIVE ANALYSIS: %s ===", task_name))
+
+  test_framework <- as.character(
+    task_params$test_framework %||%
+      config$analysis_tasks$M02_comparative$parameters$test_framework %||%
+      "standard"
+  )[1]
+  if (!identical(test_framework, "standard")) {
+    stop(sprintf(
+      "Test framework '%s' is not available. Only 'standard' (records as independent) is implemented; phylogeny-aware PGLS is a coming-soon placeholder.",
+      test_framework
+    ))
+  }
   
   # Initialize composite_plots to ensure variable exists in all code paths
   composite_plots <- list()
@@ -788,6 +800,26 @@ run_m02_comparative <- function(normalized_data,
       writeLines(dual_report_text, dual_report_file)
       log_message("[SUCCESS] Dual factor statistical report created")
     }
+
+    plot_pngs <- vapply(names(all_results), function(nm) {
+      paste0(task_name, "_plot_", nm, ".png")
+    }, character(1), USE.NAMES = TRUE)
+    m02_tables <- extract_m02_test_tables(all_results, plot_pngs)
+    test_csv <- file.path(data_output_dir, "M02_test_results.csv")
+    post_csv <- file.path(data_output_dir, "M02_posthoc_comparisons.csv")
+    utils::write.csv(m02_tables$test_results, test_csv, row.names = FALSE)
+    utils::write.csv(m02_tables$posthoc, post_csv, row.names = FALSE)
+    log_message(sprintf("[SUCCESS] Machine-readable test tables: %s (%d rows), %s (%d rows)",
+                        basename(test_csv), nrow(m02_tables$test_results),
+                        basename(post_csv), nrow(m02_tables$posthoc)))
+    sp_tabs <- m02_species_level_tables(all_results)
+    sp_csv <- file.path(data_output_dir, "M02_species_level_summary.csv")
+    dir_csv <- file.path(data_output_dir, "M02_species_level_direction.csv")
+    utils::write.csv(sp_tabs$summary, sp_csv, row.names = FALSE)
+    utils::write.csv(sp_tabs$direction, dir_csv, row.names = FALSE)
+    log_message(sprintf("[SUCCESS] Species-level summaries: %s (%d rows), %s (%d rows)",
+                        basename(sp_csv), nrow(sp_tabs$summary),
+                        basename(dir_csv), nrow(sp_tabs$direction)))
     
     # STEP 3: Generate single run summary JSON
     run_summary$composite_plots <- list(
@@ -996,4 +1028,716 @@ run_m02_comparative <- function(normalized_data,
   log_message(sprintf("Generated manifest with %d entries", length(manifest_entries)))
   
   return(result)
+}
+
+m02_empty_test_results <- function() {
+  data.frame(
+    analysis_id = character(),
+    design = character(),
+    primary_factor = character(),
+    secondary_factor = character(),
+    effect = character(),
+    n_obs = numeric(),
+    n_groups = numeric(),
+    shapiro_groups_failed = character(),
+    shapiro_min_p = numeric(),
+    levene_p = numeric(),
+    pathway = character(),
+    test_method = character(),
+    statistic = numeric(),
+    df = numeric(),
+    p_value = numeric(),
+    alpha = numeric(),
+    significant = logical(),
+    plot_file = character(),
+    n_species = integer(),
+    secondary_level = character(),
+    stringsAsFactors = FALSE
+  )
+}
+
+m02_empty_posthoc <- function() {
+  data.frame(
+    analysis_id = character(),
+    effect = character(),
+    method = character(),
+    p_adjust_method = character(),
+    group1 = character(),
+    group2 = character(),
+    statistic = numeric(),
+    p_unadj = numeric(),
+    p_adj = numeric(),
+    significant = logical(),
+    scope = character(),
+    compared_factor = character(),
+    fixed_factor = character(),
+    fixed_level = character(),
+    level1 = character(),
+    level2 = character(),
+    stringsAsFactors = FALSE
+  )
+}
+
+m02_bind_frames <- function(frames, empty) {
+  keep <- vapply(frames, function(x) is.data.frame(x) && nrow(x) > 0L, logical(1))
+  frames <- frames[keep]
+  if (length(frames) == 0L) {
+    return(empty)
+  }
+  do.call(rbind, c(list(empty), unname(frames)))
+}
+
+m02_htest_df <- function(x) {
+  if (is.null(x) || !inherits(x, "htest")) {
+    return(NA_real_)
+  }
+  as.numeric(x$parameter)[1]
+}
+
+m02_htest_stat <- function(x) {
+  if (is.null(x) || !inherits(x, "htest")) {
+    return(NA_real_)
+  }
+  as.numeric(x$statistic)[1]
+}
+
+m02_diagnostic_fields <- function(plot_result) {
+  stats <- plot_result$statistical_results %||% list()
+  diag <- stats$diagnostic %||% plot_result$metadata$diagnostic_results %||% list()
+  alpha <- plot_result$metadata$significance_level %||% 0.05
+  lev <- NA_real_
+  if (!is.null(diag$levene_test) && is.data.frame(diag$levene_test) && "Pr(>F)" %in% names(diag$levene_test)) {
+    lev <- as.numeric(diag$levene_test$`Pr(>F)`[1])
+  }
+  shapiro <- diag$normality_tests %||% list()
+  pvals <- vapply(shapiro, function(s) {
+    if (inherits(s, "htest")) as.numeric(s$p.value)[1] else NA_real_
+  }, numeric(1))
+  n_named <- length(shapiro)
+  n_failed_named <- if (n_named) sum(is.na(pvals) | pvals < alpha) else 0L
+  n_obs <- plot_result$metadata$total_observations %||% NA_real_
+  list(
+    alpha = alpha,
+    levene_p = lev,
+    shapiro_min_p = if (length(pvals) && any(is.finite(pvals))) min(pvals, na.rm = TRUE) else NA_real_,
+    shapiro_n = n_named,
+    shapiro_failed = n_failed_named,
+    n_obs = n_obs,
+    pathway = stats$pathway %||% plot_result$metadata$statistical_pathway %||% NA_character_
+  )
+}
+
+m02_split_comparison <- function(label) {
+  lab <- as.character(label)[1]
+  if (!nzchar(lab) || is.na(lab)) {
+    return(c(NA_character_, NA_character_))
+  }
+  if (grepl(" - ", lab, fixed = TRUE)) {
+    bits <- strsplit(lab, " - ", fixed = TRUE)[[1]]
+    return(c(trimws(bits[[1]]), trimws(paste(bits[-1], collapse = " - "))))
+  }
+  if (grepl("-", lab, fixed = TRUE)) {
+    bits <- strsplit(lab, "-", fixed = TRUE)[[1]]
+    return(c(trimws(bits[[1]]), trimws(paste(bits[-1], collapse = "-"))))
+  }
+  c(lab, NA_character_)
+}
+
+m02_term_effect <- function(term, primary = NULL, secondary = NULL, default = "overall") {
+  if (!is.null(primary) && identical(term, primary)) {
+    return("main_primary")
+  }
+  if (!is.null(secondary) && identical(term, secondary)) {
+    return("main_secondary")
+  }
+  if (grepl(":", term, fixed = TRUE)) {
+    return("interaction")
+  }
+  default
+}
+
+m02_effect_row <- function(analysis_id, design, primary, secondary, effect, n_obs, n_groups,
+                           diag, pathway, test_method, statistic, df, p_value, plot_file,
+                           secondary_level = NA_character_) {
+  alpha <- diag$alpha
+  sig <- if (is.na(p_value) || is.na(alpha)) NA else isTRUE(p_value < alpha)
+  n_shap <- diag$shapiro_n
+  failed <- if (is.na(n_shap) || n_shap == 0L) NA_character_ else paste0(diag$shapiro_failed, "/", n_shap)
+  data.frame(
+    analysis_id = analysis_id,
+    design = design,
+    primary_factor = primary,
+    secondary_factor = secondary,
+    effect = effect,
+    n_obs = n_obs,
+    n_groups = n_groups,
+    shapiro_groups_failed = failed,
+    shapiro_min_p = diag$shapiro_min_p,
+    levene_p = diag$levene_p,
+    pathway = pathway,
+    test_method = test_method,
+    statistic = statistic,
+    df = df,
+    p_value = p_value,
+    alpha = alpha,
+    significant = sig,
+    plot_file = plot_file,
+    n_species = NA_integer_,
+    secondary_level = as.character(secondary_level)[1],
+    stringsAsFactors = FALSE
+  )
+}
+
+m02_extract_posthoc_rows <- function(obj, analysis_id, effect, alpha, primary = NULL, secondary = NULL) {
+  empty <- m02_empty_posthoc()
+  if (is.null(obj)) {
+    return(empty)
+  }
+  if (is.list(obj) && !is.null(obj$message) && is.null(obj$res) && !inherits(obj, "htest") && is.null(obj[[1]])) {
+    return(empty)
+  }
+  if (!is.null(obj$res) && is.data.frame(obj$res)) {
+    d <- obj$res
+    n <- nrow(d)
+    if (n == 0L) {
+      return(empty)
+    }
+    ab <- lapply(d$Comparison, m02_split_comparison)
+    num_col <- function(nm) {
+      if (nm %in% names(d)) as.numeric(d[[nm]]) else rep(NA_real_, n)
+    }
+    p_un <- num_col("P.unadj")
+    p_ad <- num_col("P.adj")
+    z <- num_col("Z")
+    rows <- lapply(seq_len(n), function(i) {
+      data.frame(
+        analysis_id = analysis_id,
+        effect = effect,
+        method = "Dunn",
+        p_adjust_method = "BH",
+        group1 = ab[[i]][[1]],
+        group2 = ab[[i]][[2]],
+        statistic = z[[i]],
+        p_unadj = p_un[[i]],
+        p_adj = p_ad[[i]],
+        significant = if (is.na(p_ad[[i]]) || is.na(alpha)) NA else isTRUE(p_ad[[i]] < alpha),
+        scope = NA_character_,
+        compared_factor = NA_character_,
+        fixed_factor = NA_character_,
+        fixed_level = NA_character_,
+        level1 = NA_character_,
+        level2 = NA_character_,
+        stringsAsFactors = FALSE
+      )
+    })
+    return(m02_bind_frames(rows, empty))
+  }
+  if (inherits(obj, "TukeyHSD") || (is.list(obj) && length(obj) > 0L && (is.matrix(obj[[1]]) || is.data.frame(obj[[1]])))) {
+    tabs <- obj
+    if (inherits(obj, "TukeyHSD")) {
+      tabs <- unclass(obj)
+    }
+    rows <- list()
+    for (nm in names(tabs)) {
+      mat <- tabs[[nm]]
+      if (!is.matrix(mat) && !is.data.frame(mat)) {
+        next
+      }
+      term_effect <- m02_term_effect(nm, primary, secondary, default = effect)
+      rn <- rownames(mat)
+      p_ad <- if ("p adj" %in% colnames(mat)) {
+        as.numeric(mat[, "p adj"])
+      } else {
+        rep(NA_real_, nrow(mat))
+      }
+      term_rows <- lapply(seq_len(nrow(mat)), function(i) {
+        ab <- m02_split_comparison(rn[[i]])
+        data.frame(
+          analysis_id = analysis_id,
+          effect = term_effect,
+          method = "Tukey HSD",
+          p_adjust_method = "Tukey",
+          group1 = ab[[1]],
+          group2 = ab[[2]],
+          statistic = NA_real_,
+          p_unadj = NA_real_,
+          p_adj = p_ad[[i]],
+          significant = if (is.na(p_ad[[i]]) || is.na(alpha)) NA else isTRUE(p_ad[[i]] < alpha),
+          scope = NA_character_,
+          compared_factor = NA_character_,
+          fixed_factor = NA_character_,
+          fixed_level = NA_character_,
+          level1 = NA_character_,
+          level2 = NA_character_,
+          stringsAsFactors = FALSE
+        )
+      })
+      rows <- c(rows, term_rows)
+    }
+    return(m02_bind_frames(rows, empty))
+  }
+  empty
+}
+
+m02_adj_p_stars <- function(p, alpha = 0.05) {
+  p_to_stars(p, alpha = alpha, nonsignificant = NA_character_)
+}
+
+#' Bracket positions and labels from adjusted post-hoc rows
+#'
+#' Pure helper. `posthoc_rows` must already be the output of
+#' `m02_extract_posthoc_rows()` (or rows of `M02_posthoc_comparisons.csv`).
+#' Does not recompute tests and draws nothing: pass `data` to
+#' [m02_bracket_layers()].
+#'
+#' @param posthoc_rows Data frame with `group1`, `group2`, `p_adj`.
+#' @param y_max Numeric y-axis upper data value.
+#' @param alpha Significance level.
+#' @param max_pairs Maximum significant pairs to draw; more than this yields no brackets.
+#' @param x_levels Levels of the discrete x axis, in plotting order. Defaults
+#'   to the order in which groups first appear in `posthoc_rows`.
+#' @return List with `data` (group1, group2, xmin, xmax, y.position,
+#'   p.signif), `overflow_note`, `n_sig`, `n_pairs`.
+#' @keywords internal
+m02_posthoc_bracket_spec <- function(posthoc_rows, y_max, alpha = 0.05, max_pairs = 6L,
+                                     x_levels = NULL) {
+  empty <- list(
+    data = NULL,
+    overflow_note = NULL,
+    n_sig = 0L,
+    n_pairs = 0L
+  )
+  if (is.null(posthoc_rows) || !is.data.frame(posthoc_rows) || nrow(posthoc_rows) == 0L) {
+    return(empty)
+  }
+  n_pairs <- nrow(posthoc_rows)
+  p <- as.numeric(posthoc_rows$p_adj)
+  sig <- is.finite(p) & p < alpha
+  n_sig <- as.integer(sum(sig))
+  if (n_sig == 0L) {
+    empty$n_pairs <- n_pairs
+    return(empty)
+  }
+  if (n_sig > max_pairs) {
+    return(list(
+      data = NULL,
+      overflow_note = sprintf("%d of %d pairs significant (see test card)", n_sig, n_pairs),
+      n_sig = n_sig,
+      n_pairs = n_pairs
+    ))
+  }
+  rows <- posthoc_rows[sig, , drop = FALSE]
+  g1 <- as.character(rows$group1)
+  g2 <- as.character(rows$group2)
+  if (is.null(x_levels)) {
+    x_levels <- unique(c(rbind(as.character(posthoc_rows$group1), as.character(posthoc_rows$group2))))
+  }
+  x_levels <- as.character(x_levels)
+  x1 <- match(g1, x_levels)
+  x2 <- match(g2, x_levels)
+  df <- data.frame(
+    group1 = g1,
+    group2 = g2,
+    xmin = pmin(x1, x2),
+    xmax = pmax(x1, x2),
+    y.position = NA_real_,
+    p.signif = m02_adj_p_stars(rows$p_adj, alpha),
+    stringsAsFactors = FALSE
+  )
+  df <- df[is.finite(df$xmin) & is.finite(df$xmax), , drop = FALSE]
+  if (nrow(df) == 0L) {
+    empty$n_pairs <- n_pairs
+    empty$n_sig <- n_sig
+    return(empty)
+  }
+  # Short brackets low, long ones above, so brackets do not cross.
+  df <- df[order(df$xmax - df$xmin, df$xmin), , drop = FALSE]
+  rownames(df) <- NULL
+  step <- abs(y_max) * 0.12
+  if (!is.finite(step) || step == 0) {
+    step <- 0.1
+  }
+  df$y.position <- y_max * 1.05 + (seq_len(nrow(df)) - 1L) * step
+  list(
+    data = df,
+    overflow_note = NULL,
+    n_sig = n_sig,
+    n_pairs = n_pairs
+  )
+}
+
+m02_plot_subtitle <- function(overall_p, overall_label, bracket_method, spec) {
+  bits <- character()
+  if (length(overall_p) && is.finite(as.numeric(overall_p)[1])) {
+    bits <- c(bits, sprintf(
+      "%s p = %s",
+      overall_label,
+      format.pval(as.numeric(overall_p)[1], digits = 3, eps = 1e-16)
+    ))
+  }
+  if (!is.null(spec$overflow_note) && nzchar(spec$overflow_note)) {
+    bits <- c(bits, spec$overflow_note)
+  } else if (isTRUE(spec$n_sig > 0L) && !is.null(bracket_method) && nzchar(bracket_method)) {
+    bits <- c(bits, sprintf("brackets: %s adjusted p", bracket_method))
+  }
+  if (!length(bits)) {
+    return(NULL)
+  }
+  paste(bits, collapse = " \u00b7 ")
+}
+
+m02_factor1_posthoc_rows <- function(stats, alpha, primary = NULL, secondary = NULL) {
+  if (identical(stats$pathway, "parametric")) {
+    obj <- stats$interaction_pairwise
+    if (inherits(obj, "TukeyHSD")) {
+      rows <- m02_extract_posthoc_rows(obj, "plot", "overall", alpha, primary, secondary)
+      return(rows[rows$effect == "main_primary", , drop = FALSE])
+    }
+    return(m02_empty_posthoc())
+  }
+  m02_extract_posthoc_rows(stats$factor1_pairwise, "plot", "main_primary", alpha)
+}
+
+#' Extract machine-readable M02 test and post-hoc tables from plot results
+#'
+#' Pure helper: one extraction path for single-factor and two-factor analyses.
+#' Does not recompute tests.
+#'
+#' @param plot_results Named list of plot_result objects (names are analysis ids).
+#' @param plot_files Optional named character vector of PNG basenames.
+#' @return A list with `test_results` and `posthoc` data frames.
+#' @keywords internal
+extract_m02_test_tables <- function(plot_results, plot_files = NULL) {
+  test_acc <- list()
+  post_acc <- list()
+  if (is.null(plot_results) || length(plot_results) == 0L) {
+    return(list(test_results = m02_empty_test_results(), posthoc = m02_empty_posthoc()))
+  }
+  ids <- names(plot_results)
+  if (is.null(ids)) {
+    ids <- paste0("analysis_", seq_along(plot_results))
+  }
+  anova_first <- function(anova_test) {
+    if (is.null(anova_test) || !is.list(anova_test) || length(anova_test) == 0L) {
+      return(NULL)
+    }
+    at <- anova_test[[1]]
+    if (is.data.frame(at)) at else NULL
+  }
+  for (i in seq_along(plot_results)) {
+    pid <- ids[[i]]
+    pr <- plot_results[[i]]
+    if (is.null(pr) || !is.list(pr)) {
+      next
+    }
+    stats <- pr$statistical_results %||% list()
+    meta <- pr$metadata %||% list()
+    diag <- m02_diagnostic_fields(pr)
+    png <- if (!is.null(plot_files) && pid %in% names(plot_files)) {
+      as.character(plot_files[[pid]])[1]
+    } else {
+      paste0("M02_comparative_plot_", pid, ".png")
+    }
+    is_dual <- grepl("^dual_", pid) || (!is.null(meta$factors_analyzed) && length(meta$factors_analyzed) >= 2L)
+    if (is_dual) {
+      facs <- as.character(meta$factors_analyzed %||% character())
+      primary <- if (length(facs) >= 1L) facs[[1]] else NA_character_
+      secondary <- if (length(facs) >= 2L) facs[[2]] else NA_character_
+      se <- stats$simple_effects %||% list()
+      ov <- se$overall
+      pr <- se$pairs
+      if (is.data.frame(ov) && nrow(ov) > 0L) {
+        test_acc <- c(test_acc, lapply(seq_len(nrow(ov)), function(ri) {
+          row <- m02_effect_row(
+            pid, "dual", primary, secondary, "simple_primary",
+            ov$n_obs[[ri]], ov$n_groups[[ri]], diag,
+            ov$pathway[[ri]], ov$test_method[[ri]],
+            ov$statistic[[ri]], ov$df[[ri]],
+            ov$p_adj[[ri]] %||% ov$p_value[[ri]],
+            png,
+            secondary_level = ov$fixed_level[[ri]]
+          )
+          row
+        }))
+      }
+      if (is.data.frame(pr) && nrow(pr) > 0L) {
+        post_acc[[length(post_acc) + 1L]] <- data.frame(
+          analysis_id = pid,
+          effect = "simple_primary",
+          method = pr$method,
+          p_adjust_method = "BH",
+          group1 = pr$level1,
+          group2 = pr$level2,
+          statistic = pr$statistic,
+          p_unadj = pr$p_unadj,
+          p_adj = pr$p_adj,
+          significant = pr$significant,
+          scope = "simple",
+          compared_factor = pr$compared_factor,
+          fixed_factor = pr$fixed_factor,
+          fixed_level = pr$fixed_level,
+          level1 = pr$level1,
+          level2 = pr$level2,
+          stringsAsFactors = FALSE
+        )
+      }
+    } else {
+      primary <- as.character(meta$factor_analyzed %||% NA_character_)[1]
+      n_g <- meta$n_categories %||% NA_real_
+      at <- anova_first(stats$anova_test)
+      path_spec <- list(
+        parametric = list(
+          pathway = "parametric",
+          test_method = "ANOVA",
+          statistic = if (is.data.frame(at) && nrow(at) > 0L) as.numeric(at[1, "F value"]) else NA_real_,
+          df = if (is.data.frame(at) && nrow(at) > 0L) as.numeric(at[1, "Df"]) else NA_real_,
+          p_value = {
+            pval <- stats$main_effect_pvalue %||% NA_real_
+            if (is.na(pval) && is.data.frame(at) && nrow(at) > 0L) as.numeric(at[1, "Pr(>F)"]) else pval
+          }
+        ),
+        `non-parametric` = list(
+          pathway = "non-parametric",
+          test_method = "Kruskal-Wallis",
+          statistic = m02_htest_stat(stats$overall_test),
+          df = m02_htest_df(stats$overall_test),
+          p_value = stats$overall_test$p.value %||% NA_real_
+        )
+      )
+      spec <- path_spec[[diag$pathway]]
+      if (is.null(spec)) {
+        spec <- path_spec[["non-parametric"]]
+      }
+      test_acc[[length(test_acc) + 1L]] <- m02_effect_row(
+        pid, "single", primary, NA_character_, "overall", diag$n_obs, n_g, diag,
+        spec$pathway, spec$test_method, spec$statistic, spec$df, spec$p_value, png
+      )
+      post_acc[[length(post_acc) + 1L]] <- m02_extract_posthoc_rows(
+        stats$pairwise_tests, pid, "overall", diag$alpha
+      )
+    }
+  }
+  tests <- m02_bind_frames(test_acc, m02_empty_test_results())
+  posts <- m02_bind_frames(post_acc, m02_empty_posthoc())
+  if (nrow(tests) > 0L) {
+    tests$secondary_factor[tests$secondary_factor == ""] <- NA_character_
+    n_sp <- vapply(seq_len(nrow(tests)), function(i) {
+      pr <- plot_results[[tests$analysis_id[[i]]]]
+      if (is.null(pr)) pr <- plot_results[[which(ids == tests$analysis_id[[i]])[1]]]
+      dat <- pr$data
+      if (is.null(dat) || !"species" %in% names(dat)) {
+        return(NA_integer_)
+      }
+      as.integer(length(unique(as.character(dat$species))))
+    }, integer(1))
+    tests$n_species <- n_sp
+  }
+  if (nrow(posts) > 0L) {
+    posts <- m02_annotate_posthoc_scope(posts, plot_results)
+  }
+  list(test_results = tests, posthoc = posts)
+}
+
+m02_match_combo_levels <- function(label, lev1, lev2) {
+  lab <- as.character(label)[1]
+  lev1 <- unique(as.character(lev1))
+  lev2 <- unique(as.character(lev2))
+  seps <- c(".", " ", ":", "_")
+  for (a in lev1) {
+    for (b in lev2) {
+      for (sep in seps) {
+        if (identical(lab, paste(a, b, sep = sep)) || identical(lab, paste(b, a, sep = sep))) {
+          return(c(a, b))
+        }
+      }
+    }
+  }
+  NULL
+}
+
+m02_annotate_posthoc_scope <- function(posts, plot_results) {
+  if (is.null(posts) || nrow(posts) == 0L) {
+    return(posts)
+  }
+  for (i in seq_len(nrow(posts))) {
+    if (identical(as.character(posts$scope[[i]])[1], "simple")) {
+      next
+    }
+    aid <- as.character(posts$analysis_id[[i]])
+    pr <- plot_results[[aid]]
+    if (is.null(pr)) {
+      next
+    }
+    meta <- pr$metadata %||% list()
+    primary <- as.character(meta$factor_analyzed %||% meta$factors_analyzed[1] %||% NA_character_)[1]
+    secondary <- as.character(meta$factors_analyzed[2] %||% NA_character_)[1]
+    lev1 <- as.character(meta$category_names %||% meta$factor1_levels %||% character())
+    lev2 <- as.character(meta$factor2_levels %||% character())
+    g1 <- as.character(posts$group1[[i]])[1]
+    g2 <- as.character(posts$group2[[i]])[1]
+    effect <- as.character(posts$effect[[i]])[1]
+    if (length(lev2) == 0L || is.na(secondary) || !nzchar(secondary)) {
+      posts$scope[[i]] <- "main"
+      posts$compared_factor[[i]] <- primary
+      posts$fixed_factor[[i]] <- "pooled"
+      posts$fixed_level[[i]] <- "pooled"
+      posts$level1[[i]] <- g1
+      posts$level2[[i]] <- g2
+      next
+    }
+    in1 <- function(x) x %in% lev1
+    in2 <- function(x) x %in% lev2
+    if (in1(g1) && in1(g2) && (identical(effect, "main_primary") || !in2(g1))) {
+      posts$scope[[i]] <- "main"
+      posts$compared_factor[[i]] <- primary
+      posts$fixed_factor[[i]] <- secondary
+      posts$fixed_level[[i]] <- "pooled"
+      posts$level1[[i]] <- g1
+      posts$level2[[i]] <- g2
+      next
+    }
+    if (in2(g1) && in2(g2)) {
+      posts$scope[[i]] <- "main"
+      posts$compared_factor[[i]] <- secondary
+      posts$fixed_factor[[i]] <- primary
+      posts$fixed_level[[i]] <- "pooled"
+      posts$level1[[i]] <- g1
+      posts$level2[[i]] <- g2
+      next
+    }
+    c1 <- m02_match_combo_levels(g1, lev1, lev2)
+    c2 <- m02_match_combo_levels(g2, lev1, lev2)
+    if (!is.null(c1) && !is.null(c2)) {
+      if (identical(c1[[1]], c2[[1]]) && !identical(c1[[2]], c2[[2]])) {
+        posts$scope[[i]] <- "simple"
+        posts$compared_factor[[i]] <- secondary
+        posts$fixed_factor[[i]] <- primary
+        posts$fixed_level[[i]] <- c1[[1]]
+        posts$level1[[i]] <- c1[[2]]
+        posts$level2[[i]] <- c2[[2]]
+      } else if (identical(c1[[2]], c2[[2]]) && !identical(c1[[1]], c2[[1]])) {
+        posts$scope[[i]] <- "simple"
+        posts$compared_factor[[i]] <- primary
+        posts$fixed_factor[[i]] <- secondary
+        posts$fixed_level[[i]] <- c1[[2]]
+        posts$level1[[i]] <- c1[[1]]
+        posts$level2[[i]] <- c2[[1]]
+      } else {
+        posts$scope[[i]] <- "crossed"
+        posts$compared_factor[[i]] <- NA_character_
+        posts$fixed_factor[[i]] <- NA_character_
+        posts$fixed_level[[i]] <- NA_character_
+        posts$level1[[i]] <- g1
+        posts$level2[[i]] <- g2
+      }
+    }
+  }
+  posts
+}
+
+#' Species-level descriptive summaries (no tests)
+#' @keywords internal
+m02_species_level_tables <- function(plot_results) {
+  empty_sum <- data.frame(
+    analysis_id = character(), factor = character(), level = character(),
+    species = character(), n_records = integer(), median = numeric(), mean = numeric(),
+    stringsAsFactors = FALSE
+  )
+  empty_dir <- data.frame(
+    analysis_id = character(), factor = character(), level1 = character(), level2 = character(),
+    n_species_compared = integer(), n_level1_higher = integer(), n_level2_higher = integer(),
+    n_tied = integer(), stringsAsFactors = FALSE
+  )
+  if (is.null(plot_results) || length(plot_results) == 0L) {
+    return(list(summary = empty_sum, direction = empty_dir))
+  }
+  sum_acc <- list()
+  dir_acc <- list()
+  ids <- names(plot_results)
+  if (is.null(ids)) ids <- paste0("a", seq_along(plot_results))
+  for (i in seq_along(plot_results)) {
+    pr <- plot_results[[i]]
+    dat <- pr$data
+    if (is.null(dat) || !is.data.frame(dat) || !"species" %in% names(dat)) {
+      next
+    }
+    meta <- pr$metadata %||% list()
+    facs <- unique(c(
+      as.character(meta$factor_analyzed %||% character()),
+      as.character(meta$factors_analyzed %||% character())
+    ))
+    facs <- facs[nzchar(facs) & facs %in% names(dat)]
+    y <- dat$frequency_per_kb
+    if (is.null(y)) y <- dat[[grep("freq", names(dat), ignore.case = TRUE)[1]]]
+    for (fac in facs) {
+      within <- m02_factor_is_within_species(dat, fac)
+      rows <- dat
+      rows$.fac <- as.character(rows[[fac]])
+      rows$.y <- suppressWarnings(as.numeric(y))
+      agg <- rows %>%
+        dplyr::group_by(.data$.fac, .data$species) %>%
+        dplyr::summarise(
+          n_records = dplyr::n(),
+          median = stats::median(.data$.y, na.rm = TRUE),
+          mean = mean(.data$.y, na.rm = TRUE),
+          .groups = "drop"
+        )
+      if (nrow(agg) == 0L) next
+      sum_acc[[length(sum_acc) + 1L]] <- data.frame(
+        analysis_id = ids[[i]],
+        factor = fac,
+        level = agg$.fac,
+        species = agg$species,
+        n_records = agg$n_records,
+        median = agg$median,
+        mean = agg$mean,
+        stringsAsFactors = FALSE
+      )
+      if (!isTRUE(within)) {
+        next
+      }
+      levs <- sort(unique(agg$.fac))
+      if (length(levs) < 2L) next
+      pairs <- utils::combn(levs, 2, simplify = FALSE)
+      for (pr_lev in pairs) {
+        a <- pr_lev[[1]]
+        b <- pr_lev[[2]]
+        wide <- tidyr::pivot_wider(
+          agg[, c("species", ".fac", "median")],
+          names_from = ".fac",
+          values_from = "median"
+        )
+        if (!all(c(a, b) %in% names(wide))) next
+        ok <- is.finite(wide[[a]]) & is.finite(wide[[b]])
+        n_cmp <- as.integer(sum(ok))
+        if (n_cmp == 0L) next
+        n_a <- as.integer(sum(wide[[a]][ok] > wide[[b]][ok]))
+        n_b <- as.integer(sum(wide[[b]][ok] > wide[[a]][ok]))
+        n_t <- as.integer(sum(wide[[a]][ok] == wide[[b]][ok]))
+        dir_acc[[length(dir_acc) + 1L]] <- data.frame(
+          analysis_id = ids[[i]],
+          factor = fac,
+          level1 = a,
+          level2 = b,
+          n_species_compared = n_cmp,
+          n_level1_higher = n_a,
+          n_level2_higher = n_b,
+          n_tied = n_t,
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+  list(
+    summary = if (length(sum_acc)) do.call(rbind, sum_acc) else empty_sum,
+    direction = if (length(dir_acc)) do.call(rbind, dir_acc) else empty_dir
+  )
+}
+
+m02_factor_is_within_species <- function(dat, fac) {
+  if (!fac %in% names(dat) || !"species" %in% names(dat)) {
+    return(FALSE)
+  }
+  nlev <- tapply(as.character(dat[[fac]]), as.character(dat$species), function(x) length(unique(x)))
+  !all(nlev <= 1L, na.rm = TRUE)
 }

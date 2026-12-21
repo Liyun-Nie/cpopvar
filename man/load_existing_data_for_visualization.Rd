@@ -2,7 +2,7 @@
 % Please edit documentation in R/task_dispatcher.R
 \name{load_existing_data_for_visualization}
 \alias{load_existing_data_for_visualization}
-\title{Load existing data for visualization-only mode}
+\title{Load existing P01-P03 tables for use_existing_data mode}
 \usage{
 load_existing_data_for_visualization(
   task_config,
@@ -18,8 +18,11 @@ load_existing_data_for_visualization(
 \item{parameters}{Merged parameters}
 }
 \value{
-Existing normalized data
+List with \code{frequencies}, \code{frequencies_summary}, \code{metadata},
+and optionally \code{filtering_results} / \code{preprocessing_results}
 }
 \description{
-Load existing data for visualization-only mode
+Reads the current session \verb{processed_data/} into the same \code{data_cache}
+keys that a live P01-P03 run would populate. Does not overwrite keys
+that already hold data. Does not recompute analysis.
 }

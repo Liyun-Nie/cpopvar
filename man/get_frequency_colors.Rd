@@ -4,7 +4,10 @@
 \alias{get_frequency_colors}
 \title{Get frequency-based color palette}
 \usage{
-get_frequency_colors()
+get_frequency_colors(config = NULL)
+}
+\arguments{
+\item{config}{Run configuration list, or \code{NULL} for the defaults.}
 }
 \description{
 Get frequency-based color palette

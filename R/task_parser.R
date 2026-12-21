@@ -131,9 +131,12 @@ validate_task_config_structure <- function(config_data) {
       # Only check for 'enabled' field
       for (task_name in names(config_data$analysis_tasks)) {
         task <- config_data$analysis_tasks[[task_name]]
-        
+
         if (!"enabled" %in% names(task)) {
           warnings <- c(warnings, paste("Task", task_name, "missing 'enabled' field, assuming enabled=TRUE"))
+        }
+        if (canonical_cpopvar_task_name(task_name) == "reporting" && is.list(task)) {
+          errors <- c(errors, validate_summary_figure_parameters(task$parameters$summary_figure))
         }
       }
     }
@@ -159,8 +162,98 @@ validate_task_config_structure <- function(config_data) {
 }
 
 
+#' Default `analysis_tasks.reporting.parameters.summary_figure` values
+#'
+#' @return A named list: `enabled`, `highlight_loci`, `m02_single`,
+#'   `m02_dual`, `max_loci`.
+#' @keywords internal
+summary_figure_parameter_defaults <- function() {
+  list(
+    enabled = TRUE,
+    highlight_loci = NULL,
+    m02_single = NULL,
+    m02_dual = NULL,
+    max_loci = 40
+  )
+}
+
+#' Within-species factors accepted by the summary figure
+#'
+#' Species-level factors (Phylogeny, Life_form, Status, ...) take one value
+#' per species and are not drawn in the summary figure.
+#' @keywords internal
+summary_figure_within_species_factors <- function() {
+  c("region_type", "genome_region", "var_type")
+}
+
+#' Validate `reporting.parameters.summary_figure`
+#'
+#' Rejects unknown keys, wrongly typed values and species-level factors while
+#' the configuration is validated, instead of failing at plotting time.
+#'
+#' @param params The `summary_figure` list (or `NULL`).
+#' @return A character vector of error messages (empty when valid).
+#' @keywords internal
+validate_summary_figure_parameters <- function(params) {
+  if (is.null(params)) {
+    return(character())
+  }
+  where <- "analysis_tasks.reporting.parameters.summary_figure"
+  if (!is.list(params) || (length(params) > 0L && (is.null(names(params)) || any(!nzchar(names(params)))))) {
+    return(sprintf("%s must be a named list.", where))
+  }
+  errors <- character()
+  unknown <- setdiff(names(params), names(summary_figure_parameter_defaults()))
+  if (length(unknown)) {
+    errors <- c(errors, sprintf("%s: unknown key(s): %s. Allowed: %s.", where,
+                                paste(unknown, collapse = ", "),
+                                paste(names(summary_figure_parameter_defaults()), collapse = ", ")))
+  }
+  if (!is.null(params$enabled) &&
+      !(is.logical(params$enabled) && length(params$enabled) == 1L && !is.na(params$enabled))) {
+    errors <- c(errors, sprintf("%s.enabled must be TRUE or FALSE.", where))
+  }
+  if (!is.null(params$max_loci)) {
+    ml <- suppressWarnings(as.numeric(unlist(params$max_loci)))
+    if (length(ml) != 1L || is.na(ml) || ml < 1 || ml != round(ml)) {
+      errors <- c(errors, sprintf("%s.max_loci must be a positive integer.", where))
+    }
+  }
+  if (!is.null(params$highlight_loci)) {
+    hl <- unlist(params$highlight_loci)
+    if (!is.character(hl)) {
+      errors <- c(errors, sprintf("%s.highlight_loci must be a list of gene or interval names.", where))
+    }
+  }
+  allowed <- summary_figure_within_species_factors()
+  check_factors <- function(key, x, n = NA_integer_) {
+    x <- as.character(unlist(x))
+    if (!is.na(n) && length(x) == 1L) {
+      if (tolower(x) %in% c("none", "")) return(character())
+      x <- trimws(strsplit(x, "\\s+x\\s+|\u00d7|\\s*\\|\\s*", perl = TRUE)[[1]])
+    }
+    if (!is.na(n) && length(x) != n) {
+      return(sprintf("%s.%s must name %d factors, e.g. genome_region x region_type.", where, key, n))
+    }
+    bad <- setdiff(x, allowed)
+    if (length(bad)) {
+      return(sprintf(paste0("%s.%s: '%s' is not a within-species factor. Species-level factors ",
+                            "(Phylogeny, Life_form, Status, ...) are not drawn in the summary figure; use %s."),
+                     where, key, paste(bad, collapse = "', '"), paste(allowed, collapse = ", ")))
+    }
+    character()
+  }
+  if (!is.null(params$m02_single) && !isFALSE(params$m02_single)) {
+    errors <- c(errors, check_factors("m02_single", params$m02_single))
+  }
+  if (!is.null(params$m02_dual) && !isFALSE(params$m02_dual) && length(params$m02_dual) > 0L) {
+    errors <- c(errors, check_factors("m02_dual", params$m02_dual, 2L))
+  }
+  errors
+}
+
 #' Parse individual analysis tasks
-#' 
+#'
 #' @param tasks_config Analysis tasks configuration
 #' @return List containing parsed tasks and metadata
 parse_analysis_tasks <- function(tasks_config) {

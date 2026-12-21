@@ -1,105 +1,75 @@
-#' Get a color palette based on V4 architecture unified color system.
+#' Get a color palette from the run style, with optional YAML overrides.
 #'
-#' This function implements the three-layer override model:
-#' 1. Custom Palettes (highest priority): by_variable and by_concept
-#' 2. Default Palette (global fallback): ggsci palette selection  
-#' 3. ggplot2 Engine (basic elements): handled elsewhere
+#' Custom `by_variable` / `by_concept` palettes still win when present.
+#' Otherwise colours come from [cpop_style()].
 #'
 #' @param config The full configuration object for the current run.
-#' @param concept_or_variable Either a plot_type concept name (e.g., "global_heatmap") or variable name (e.g., "region_type").
-#' @param variable_values A vector of the unique actual values from the data for the given variable (for variable mapping).
-#' @return A named vector/list of colors suitable for ggplot2 scales.
+#' @param concept_or_variable Plot concept or grouping variable name.
+#' @param variable_values Unique values to map when grouping a variable.
+#' @return A named vector or named list of colours.
 #' @export
 get_color_palette <- function(config, concept_or_variable, variable_values = NULL) {
-
-  # V4 Architecture: Three-layer override model
-  
-  # Layer 1 (Highest Priority): Custom Palettes
   if (!is.null(config$visualization_settings$color_system$custom_palettes)) {
     custom_palettes <- config$visualization_settings$color_system$custom_palettes
-    
-    # V4.1 PRIORITY FIX: Check by_variable FIRST (highest priority for data-driven colors)
-    if (!is.null(custom_palettes$by_variable) && 
+    if (!is.null(custom_palettes$by_variable) &&
         concept_or_variable %in% names(custom_palettes$by_variable)) {
       palette_def <- custom_palettes$by_variable[[concept_or_variable]]
-      # Custom variable palette found
-      
-      if (palette_def$type == "manual") {
+      if (identical(palette_def$type, "manual")) {
+        defined_colors <- palette_def$values
+        if (is.list(defined_colors)) {
+          defined_colors <- unlist(defined_colors)
+        }
         if (!is.null(variable_values)) {
-          defined_colors <- palette_def$values
-          # Ensure all required values are present
           missing_keys <- setdiff(unique(variable_values), names(defined_colors))
           if (length(missing_keys) > 0) {
-            warning(sprintf("Custom palette '%s' missing keys: %s", 
-                          concept_or_variable, paste(missing_keys, collapse=", ")))
-            fallback_colors <- setNames(rep("#808080", length(missing_keys)), missing_keys)
-            final_colors <- c(defined_colors, fallback_colors)
-            # Ensure we return named vector, not list
-            if (is.list(final_colors)) {
-              final_colors <- unlist(final_colors)
-            }
-            return(final_colors)
+            st <- cpop_style(config)
+            extra <- st$groups(missing_keys)
+            defined_colors <- c(defined_colors, extra)
           }
-          # Ensure we return named vector, not list
-          if (is.list(defined_colors)) {
-            defined_colors <- unlist(defined_colors)
-          }
-          return(defined_colors)
         }
-        # Ensure we return named vector, not list
-        final_values <- palette_def$values
-        if (is.list(final_values)) {
-          final_values <- unlist(final_values)
-        }
-        return(final_values)
+        return(defined_colors)
       }
     }
-    
-    # Check by_concept second (for plot_types like "global_heatmap")
-    if (!is.null(custom_palettes$by_concept) && 
+    if (!is.null(custom_palettes$by_concept) &&
         concept_or_variable %in% names(custom_palettes$by_concept)) {
-      palette_def <- custom_palettes$by_concept[[concept_or_variable]]
-      # Custom concept palette found
-      # Return the palette definition as-is to preserve structure
-      # For concept palettes, maintain list structure (e.g., list(gradient = c(...)))
-      return(palette_def)
+      return(custom_palettes$by_concept[[concept_or_variable]])
     }
   }
 
-  # Layer 2 (Global Default): Default Palette
-  if (!is.null(config$visualization_settings$color_system$default_palette)) {
-    default_palette <- config$visualization_settings$color_system$default_palette$selected
-    if (!is.null(default_palette)) {
-      # Using default palette
-      
-      # For data variables, generate named colors
-      if (!is.null(variable_values)) {
-        n_colors <- length(unique(variable_values))
-        colors <- get_ggsci_colors(default_palette, n_colors)
-        
-        # Safe attribute setting - check if colors is not NULL
-        if (!is.null(colors) && length(colors) > 0) {
-          names(colors) <- unique(variable_values)
-          return(colors)
-        } else {
-          # Fallback if get_ggsci_colors returns NULL
-          fallback_colors <- rainbow(n_colors)
-          names(fallback_colors) <- unique(variable_values)
-          return(fallback_colors)
-        }
-      }
-      
-      # For concepts, return a reasonable number of colors
-      colors <- get_ggsci_colors(default_palette, 10)
-      if (!is.null(colors) && length(colors) > 0) {
-        return(colors)
-      } else {
-        # Fallback if get_ggsci_colors returns NULL
-        return(rainbow(10))
-      }
+  st <- cpop_style(config)
+  concept_key <- tolower(gsub("[^A-Za-z0-9]+", "", as.character(concept_or_variable)[1]))
+  semantic_concepts <- c("regiontype", "vartype", "genomeregion", "genomestructure")
+  if (!is.null(variable_values)) {
+    if (concept_key %in% semantic_concepts) {
+      return(cpop_colors_for_levels(st, variable_values))
     }
+    return(st$groups(variable_values))
   }
+  cpop_concept_palette(st, concept_or_variable)
+}
 
-  # Fallback error
-  stop(sprintf("V4 Color System Error: No color definition found for '%s' in custom_palettes or default_palette", concept_or_variable))
+#' Read a named colour field from a [get_color_palette()] result
+#'
+#' @param plot_colors Palette object.
+#' @param name Field such as `gradient`, `scree_bar`, or `snp`.
+#' @return The field, or `NULL` when it cannot be read.
+#' @keywords internal
+palette_list_field <- function(plot_colors, name) {
+  if (is.null(plot_colors) || length(plot_colors) == 0L) {
+    return(NULL)
+  }
+  nms <- names(plot_colors)
+  if (is.null(nms) || !name %in% nms) {
+    return(NULL)
+  }
+  val <- plot_colors[[name]]
+  if (is.null(val) || (length(val) == 1L && is.na(val))) {
+    return(NULL)
+  }
+  val
+}
+
+palette_field_or <- function(plot_colors, name, default) {
+  val <- palette_list_field(plot_colors, name)
+  if (is.null(val)) default else val
 }

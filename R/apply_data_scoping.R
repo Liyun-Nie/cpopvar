@@ -245,6 +245,61 @@ apply_data_scoping <- function(data, task_params) {
   return(filtered_data)
 }
 
+#' Filter a CSV by species into tempdir() when a subset is requested
+#'
+#' Reads the file once. Returns `path` unchanged when `target_species` is empty
+#' or already covers every species in the file. Otherwise writes a filtered copy
+#' under `tempdir()` (never into session `processed_data/` or `results/`).
+#'
+#' @param path Path to a CSV
+#' @param target_species Character vector of species to keep
+#' @param species_col Name of the species column
+#' @return Path to read (original or temp copy)
+#' @keywords internal
+scope_file_by_species <- function(path, target_species, species_col = "species") {
+  if (is.null(path) || !nzchar(as.character(path)[[1]])) {
+    return(path)
+  }
+  path <- as.character(path)[[1]]
+  target_species <- unique(as.character(target_species))
+  target_species <- target_species[!is.na(target_species) & nzchar(target_species)]
+  if (!length(target_species) || !file.exists(path)) {
+    return(path)
+  }
+  df <- readr::read_csv(path, show_col_types = FALSE, progress = FALSE, name_repair = "minimal")
+  if (!species_col %in% names(df)) {
+    stop(sprintf(
+      "scope_file_by_species: column '%s' not found in %s (columns: %s)",
+      species_col, path, paste(names(df), collapse = ", ")
+    ))
+  }
+  file_sp <- unique(as.character(df[[species_col]]))
+  file_sp <- file_sp[!is.na(file_sp) & nzchar(file_sp)]
+  n_before <- nrow(df)
+  overlap <- intersect(target_species, file_sp)
+  if (!length(overlap)) {
+    stop(sprintf(
+      "scope_file_by_species: target_species do not match values in column '%s' of %s; file has e.g. %s",
+      species_col, path, paste(utils::head(file_sp, 8), collapse = ", ")
+    ))
+  }
+  if (!length(setdiff(file_sp, target_species))) {
+    log_message(sprintf("SPECIES FILTER: %d species -> %d rows (0 filtered out)",
+                        length(file_sp), n_before))
+    return(path)
+  }
+  scoped <- df[as.character(df[[species_col]]) %in% target_species, , drop = FALSE]
+  log_message(sprintf("SPECIES FILTER: %d species -> %d rows (%d filtered out)",
+                      length(target_species), nrow(scoped), n_before - nrow(scoped)))
+  dest <- tempfile(
+    pattern = paste0("scoped_", tools::file_path_sans_ext(basename(path)), "_"),
+    tmpdir = tempdir(),
+    fileext = ".csv"
+  )
+  readr::write_csv(scoped, dest, na = "")
+  dest
+}
+
 # Load required dependencies
 
 # Data scoping utility function loaded successfully

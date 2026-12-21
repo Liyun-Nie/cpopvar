@@ -1,0 +1,397 @@
+# UI parameter catalog for cpopvar v1.0.0 (S1).
+# Defaults are NOT stored here; read them at runtime from ui_backend_defaults.yml.
+# key: at most three per module (design REVIEW_20261130_S1_UI_DESIGN.md section 9).
+
+parameters:
+  - id: data_scope_var_types
+    module: data_scope
+    group: Data scope
+    config_key_path: analysis_tasks.M01_distribution.parameters.data_scoping.target_var_types
+    apply_to:
+      - analysis_tasks.M01_distribution.parameters.data_scoping.target_var_types
+      - analysis_tasks.M02_comparative.parameters.data_scoping.target_var_types
+      - analysis_tasks.M03_hotspot.parameters.data_scoping.target_var_types
+      - analysis_tasks.M04_igs_hotspot.parameters.data_scoping.target_var_types
+    label_en: Variant types
+    help_en: Leave unchecked to keep each module's backend defaults. Ticking a set applies that override to every enabled module in this run.
+    help: Leave unchecked to keep each module's backend defaults. Ticking a set applies that override to every enabled module in this run.
+    control: checkbox_group
+    exposure: visible
+    key: true
+
+  - id: data_scope_min_samples
+    module: data_scope
+    group: Data scope
+    config_key_path: analysis_tasks.filtering.parameters.thresholds
+    label_en: Keep variants seen in at least N samples
+    help_en: Per-variant-type sample-count threshold used by filtering (P02). Absolute counts, not a percentage of the panel.
+    help: Per-variant-type sample-count threshold used by filtering (P02). Absolute counts, not a percentage of the panel.
+    control: numeric_map
+    exposure: visible
+    key: true
+
+  - id: m01_view_tabs
+    module: M01_distribution
+    group: Tune
+    config_key_path: analysis_tasks.M01_distribution.parameters.enabled_submodules
+    label_en: View
+    help_en: Which M01 submodules to draw (composition, neighbouring regions, sequence features).
+    help: Which M01 submodules to draw (composition, neighbouring regions, sequence features).
+    control: tabset
+    exposure: visible
+    key: true
+
+  - id: m01_min_sites_per_gene
+    module: M01_distribution
+    group: Tune
+    config_key_path: analysis_tasks.M01_distribution.parameters.sequence_variants.cds_snp_annotation.min_sites_per_gene
+    label_en: Min. sites per gene for S/N
+    help_en: Genes with fewer classified CDS SNP sites are omitted from synonymous/non-synonymous ratios.
+    help: Genes with fewer classified CDS SNP sites are omitted from synonymous/non-synonymous ratios.
+    control: numeric
+    exposure: visible
+    key: true
+
+  - id: m01_min_pairs_per_species
+    module: M01_distribution
+    group: Tune
+    config_key_path: analysis_tasks.M01_distribution.parameters.structural_relational.poigs_gene_correlation.min_pairs_per_species
+    label_en: Min. CDS–IGS pairs per species
+    help_en: Species with fewer neighbouring CDS–IGS pairs than this cutoff are skipped in the correlation.
+    help: Species with fewer neighbouring CDS–IGS pairs than this cutoff are skipped in the correlation.
+    control: numeric
+    exposure: visible
+    key: true
+
+  - id: m01_majority_rule_threshold
+    module: M01_distribution
+    group: More options
+    config_key_path: analysis_tasks.M01_distribution.parameters.sequence_variants.cds_snp_annotation.majority_rule_threshold
+    apply_to:
+      - analysis_tasks.M01_distribution.parameters.sequence_variants.cds_snp_annotation.majority_rule_threshold
+      - analysis_tasks.M01_distribution.parameters.sequence_variants.genome_region_stats.majority_rule_threshold
+    label_en: Majority-rule threshold
+    help_en: Fraction of samples required to call a site synonymous or non-synonymous.
+    help: Fraction of samples required to call a site synonymous or non-synonymous.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m01_min_indel_length
+    module: M01_distribution
+    group: More options
+    config_key_path: analysis_tasks.M01_distribution.parameters.sequence_variants.igs_variant_features.min_indel_length
+    label_en: Min. INDEL length
+    help_en: Shorter IGS INDELs are ignored in sequence-feature plots.
+    help: Shorter IGS INDELs are ignored in sequence-feature plots.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m01_outlier_rule
+    module: M01_distribution
+    group: Tune
+    config_key_path: analysis_tasks.M01_distribution.parameters.outlier_rule
+    label_en: Outlier rule
+    help_en: Outliers are only marked on plots; they are never removed from any test. Default IQR 1.5× matches the box whiskers.
+    help: Outliers are only marked on plots; they are never removed from any test. Default IQR 1.5× matches the box whiskers.
+    control: select
+    exposure: visible
+    key: false
+
+  - id: m01_pseudocount
+    module: M01_distribution
+    group: More options
+    config_key_path: analysis_tasks.M01_distribution.parameters.sequence_variants.cds_snp_annotation.pseudocount
+    label_en: Pseudocount
+    help_en: Added only to the denominator N of the plotted S/N ratio (S / (N + pseudocount)). The ratio is descriptive; 1 is not the neutral expectation.
+    help: Added only to the denominator N of the plotted S/N ratio (S / (N + pseudocount)). The ratio is descriptive; 1 is not the neutral expectation.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m01_min_species_for_sharing
+    module: M01_distribution
+    group: More options
+    config_key_path: analysis_tasks.M01_distribution.parameters.sequence_variants.igs_variant_features.min_species_for_sharing
+    label_en: Min. species for shared INDELs
+    help_en: An INDEL sequence is treated as shared once it appears in at least this many species.
+    help: An INDEL sequence is treated as shared once it appears in at least this many species.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m02_single_factor
+    module: M02_comparative
+    group: Tune
+    config_key_path: analysis_tasks.M02_comparative.parameters.single_factor
+    label_en: Compare by
+    help_en: Species-level grouping columns plus region_type / var_type / genome_region. Groups are species-level.
+    help: Species-level grouping columns plus region_type / var_type / genome_region. Groups are species-level.
+    control: select_multi
+    exposure: visible
+    key: true
+
+  - id: m02_dual_factor
+    module: M02_comparative
+    group: Tune
+    config_key_path: analysis_tasks.M02_comparative.parameters.dual_factor
+    label_en: Two-factor view
+    help_en: Pairs of factors drawn as dual-factor comparisons.
+    help: Pairs of factors drawn as dual-factor comparisons.
+    control: select_pairs
+    exposure: visible
+    key: true
+
+  - id: m02_test_framework
+    module: M02_comparative
+    group: Tune
+    config_key_path: analysis_tasks.M02_comparative.parameters.test_framework
+    label_en: Test framework
+    help_en: Standard treats each species × region record as independent. Phylogeny-aware PGLS is not yet available.
+    help: Standard treats each species × region record as independent. Phylogeny-aware PGLS is not yet available.
+    control: select
+    exposure: visible
+    key: true
+
+  - id: m02_analysis_mode
+    module: M02_comparative
+    group: Tune
+    config_key_path: analysis_tasks.M02_comparative.parameters.analysis_mode
+    label_en: Each type / Pooled
+    help_en: by_variant_type keeps each variant class separate; by_all_types pools them.
+    help: by_variant_type keeps each variant class separate; by_all_types pools them.
+    control: radio
+    exposure: visible
+    key: true
+
+  - id: m03_frequency_percentile
+    module: M03_hotspot
+    group: Tune
+    config_key_path: analysis_tasks.M03_hotspot.parameters.frequency_percentile
+    label_en: Candidate = top X% in each species
+    help_en: Within each species, genes above this frequency percentile become candidates. Template 0.75 means the top 25%.
+    help: Within each species, genes above this frequency percentile become candidates. Template 0.75 means the top 25%.
+    control: numeric
+    exposure: visible
+    key: true
+
+  - id: m03_min_species_number
+    module: M03_hotspot
+    group: Tune
+    config_key_path: analysis_tasks.M03_hotspot.parameters.min_species_number
+    label_en: Count as shared if candidate in at least N species
+    help_en: Absolute species count used when threshold_mode is absolute.
+    help: Absolute species count used when threshold_mode is absolute.
+    control: numeric
+    exposure: visible
+    key: true
+
+  - id: m03_threshold_mode
+    module: M03_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M03_hotspot.parameters.threshold_mode
+    label_en: Sharing threshold mode
+    help_en: absolute uses min_species_number; ratio uses min_species_ratio.
+    help: absolute uses min_species_number; ratio uses min_species_ratio.
+    control: select
+    exposure: advanced
+    key: false
+
+  - id: m03_min_species_ratio
+    module: M03_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M03_hotspot.parameters.min_species_ratio
+    label_en: Min. species ratio
+    help_en: Used when threshold_mode is ratio.
+    help: Used when threshold_mode is ratio.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m04_frequency_percentile
+    module: M04_igs_hotspot
+    group: Tune
+    config_key_path: analysis_tasks.M04_igs_hotspot.parameters.hotspot_parameters.frequency_percentile
+    label_en: Candidate = top X% in each species
+    help_en: Same rule as M03, nested under hotspot_parameters (the real M04 key path).
+    help: Same rule as M03, nested under hotspot_parameters (the real M04 key path).
+    control: numeric
+    exposure: visible
+    key: true
+
+  - id: m04_min_species_number
+    module: M04_igs_hotspot
+    group: Tune
+    config_key_path: analysis_tasks.M04_igs_hotspot.parameters.hotspot_parameters.min_species_number
+    label_en: Count as shared if candidate in at least N species
+    help_en: Real M04 key is min_species_number (not min_species_count). min_species_coverage is computed at runtime.
+    help: Real M04 key is min_species_number (not min_species_count). min_species_coverage is computed at runtime.
+    control: numeric
+    exposure: visible
+    key: true
+
+  - id: m04_threshold_mode
+    module: M04_igs_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M04_igs_hotspot.parameters.hotspot_parameters.threshold_mode
+    label_en: Sharing threshold mode
+    help_en: absolute or ratio, same as M03, nested under hotspot_parameters.
+    help: absolute or ratio, same as M03, nested under hotspot_parameters.
+    control: select
+    exposure: advanced
+    key: false
+
+  - id: m04_min_species_ratio
+    module: M04_igs_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M04_igs_hotspot.parameters.hotspot_parameters.min_species_ratio
+    label_en: Min. species ratio
+    help_en: Used when M04 threshold_mode is ratio.
+    help: Used when M04 threshold_mode is ratio.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m03_n_permutations
+    module: M03_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M03_hotspot.parameters.n_permutations
+    label_en: Permutations (B)
+    help_en: "Species-stratified null: hotspot labels are randomly reassigned within each species among nonzero-frequency loci, keeping that species' hotspot count. The same B is used for the threshold-free rank test. Smallest possible p is 1/(B+1)."
+    help: "Species-stratified null: hotspot labels are randomly reassigned within each species among nonzero-frequency loci, keeping that species' hotspot count. The same B is used for the threshold-free rank test. Smallest possible p is 1/(B+1)."
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m03_permutation_seed
+    module: M03_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M03_hotspot.parameters.permutation_seed
+    label_en: Permutation seed
+    help_en: RNG seed for the species-stratified permutation test.
+    help: RNG seed for the species-stratified permutation test.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m03_rank_permutation_seed
+    module: M03_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M03_hotspot.parameters.rank_permutation_seed
+    label_en: Rank-test seed
+    help_en: "RNG seed for the threshold-free rank test: within each species, rank scores of all analyzable genes (zeros included) are shuffled among that species' genes. Results reproduce only with the same seed and chunk size."
+    help: "RNG seed for the threshold-free rank test: within each species, rank scores of all analyzable genes (zeros included) are shuffled among that species' genes. Results reproduce only with the same seed and chunk size."
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m04_n_permutations
+    module: M04_igs_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M04_igs_hotspot.parameters.hotspot_parameters.n_permutations
+    label_en: Permutations (B)
+    help_en: "Same species-stratified null as M03. The same B is used for the threshold-free rank test. Smallest possible p is 1/(B+1)."
+    help: "Same species-stratified null as M03. The same B is used for the threshold-free rank test. Smallest possible p is 1/(B+1)."
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m04_permutation_seed
+    module: M04_igs_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M04_igs_hotspot.parameters.hotspot_parameters.permutation_seed
+    label_en: Permutation seed
+    help_en: RNG seed for the species-stratified permutation test.
+    help: RNG seed for the species-stratified permutation test.
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m04_rank_permutation_seed
+    module: M04_igs_hotspot
+    group: More options
+    config_key_path: analysis_tasks.M04_igs_hotspot.parameters.hotspot_parameters.rank_permutation_seed
+    label_en: Rank-test seed
+    help_en: "RNG seed for the threshold-free rank test (same null as M03, on poiGS). Results reproduce only with the same seed and chunk size."
+    help: "RNG seed for the threshold-free rank test (same null as M03, on poiGS). Results reproduce only with the same seed and chunk size."
+    control: numeric
+    exposure: advanced
+    key: false
+
+  - id: m03_alpha_level
+    module: M03_hotspot
+    group: Hidden
+    config_key_path: analysis_tasks.M03_hotspot.parameters.alpha_level
+    label_en: Alpha level
+    help_en: Legacy sharing-test significance cutoff. Hidden in v1.0.0.
+    help: Legacy sharing-test significance cutoff. Hidden in v1.0.0.
+    control: hidden
+    exposure: hidden
+    key: false
+
+  - id: settings_frequency_unit
+    module: settings
+    group: Settings
+    config_key_path: analysis_tasks.normalization.parameters.frequency_unit
+    label_en: Frequency unit
+    help_en: P03 window used to report variants per this many bases (template 1000).
+    help: P03 window used to report variants per this many bases (template 1000).
+    control: numeric
+    exposure: settings
+    key: false
+
+  - id: settings_rna_aggregation
+    module: settings
+    group: Settings
+    config_key_path: analysis_tasks.normalization.parameters.rna_aggregation
+    label_en: RNA aggregation
+    help_en: P03 option to pool RNA-region records.
+    help: P03 option to pool RNA-region records.
+    control: checkbox
+    exposure: settings
+    key: false
+
+  - id: settings_palette
+    module: settings
+    group: Settings
+    config_key_path: visualization_settings.color_system.default_palette.selected
+    label_en: Colour palette
+    help_en: ggsci default_palette.selected used by plots (template d3 / npg).
+    help: ggsci default_palette.selected used by plots (template d3 / npg).
+    control: select
+    exposure: settings
+    key: false
+
+  - id: settings_theme
+    module: settings
+    group: Settings
+    config_key_path: visualization_settings.theme_and_sizing.theme
+    label_en: Theme
+    help_en: Plot theme name from the backend template (professional_light).
+    help: Plot theme name from the backend template (professional_light).
+    control: select
+    exposure: settings
+    key: false
+
+  - id: settings_png_preview
+    module: settings
+    group: Settings
+    config_key_path: visualization_settings.output.export_formats
+    label_en: PNG preview
+    help_en: After a run, convert session PDFs to PNG for the Analysis figure (UI default on).
+    help: After a run, convert session PDFs to PNG for the Analysis figure (UI default on).
+    control: checkbox
+    exposure: settings
+    key: false
+
+  - id: settings_png_dpi
+    module: settings
+    group: Settings
+    config_key_path: visualization_settings.output.png_dpi
+    label_en: PNG dpi
+    help_en: Raster density for the PNG preview conversion.
+    help: Raster density for the PNG preview conversion.
+    control: numeric
+    exposure: settings
+    key: false

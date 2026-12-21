@@ -70,7 +70,66 @@ generate_statistical_report_text <- function(analysis_results,
     
     # Determine analysis type and extract key information for executive summary
     is_dual_factor <- length(analysis_metadata$factors_analyzed %||% analysis_metadata$factor_analyzed) > 1
-    analysis_type <- ifelse(is_dual_factor, "Dual-Factor Analysis", "Single-Factor Analysis")
+    se <- analysis_results$simple_effects
+    if (is_dual_factor && is.list(se) && is.data.frame(se$overall)) {
+      factors <- analysis_metadata$factors_analyzed
+      primary <- factors[[1]] %||% "primary"
+      secondary <- factors[[2]] %||% "secondary"
+      report_lines <- c(
+        paste(rep("=", 80), collapse = ""),
+        "STATISTICAL ANALYSIS REPORT",
+        paste(rep("=", 80), collapse = ""),
+        paste("Generated:", Sys.time()),
+        "Analysis Type: Dual-factor simple effects (P within each S level)",
+        "",
+        sprintf(
+          "Standard test: each data point is the variant frequency of one species \u00d7 gene/region record within a factor level (n = %s records from %s species). No phylogenetic correction is applied.",
+          analysis_metadata$total_observations %||% "NA",
+          analysis_metadata$n_species %||% "NA"
+        ),
+        "",
+        sprintf("Compared factor (P): %s", primary),
+        sprintf("Fixed factor (S): %s", secondary),
+        "BH family for tests = one p per S level on this figure.",
+        "BH family for pairwise comparisons = all pairs on this figure.",
+        ""
+      )
+      ov <- se$overall
+      pr <- se$pairs
+      if (nrow(ov) == 0L) {
+        report_lines <- c(report_lines, "No S level had enough P groups for a test.", "")
+      } else {
+        for (i in seq_len(nrow(ov))) {
+          row <- ov[i, ]
+          n_sig_pairs <- if (!is.null(pr) && nrow(pr) > 0L) {
+            sum(pr$fixed_level == row$fixed_level & pr$significant, na.rm = TRUE)
+          } else {
+            0L
+          }
+          report_lines <- c(
+            report_lines,
+            sprintf("S level: %s", row$fixed_level),
+            sprintf("  Test: %s", row$test_method %||% "NA"),
+            sprintf("  Statistic: %s", if (is.finite(row$statistic)) sprintf("%.4f", row$statistic) else "NA"),
+            sprintf("  p: %s", format_p_value(row$p_value)),
+            sprintf("  p (BH): %s", format_p_value(row$p_adj)),
+            sprintf("  Significant pairwise comparisons: %s", n_sig_pairs),
+            ""
+          )
+        }
+      }
+      report_lines <- c(report_lines, "Interaction is not tested.", "")
+      report_content <- paste(report_lines, collapse = "\n")
+      if (!is.null(output_file)) {
+        writeLines(report_content, output_file)
+      }
+      return(report_content)
+    }
+    analysis_type <- if (is_dual_factor) {
+      "Dual-Factor Analysis"
+    } else {
+      "Single-Factor Analysis"
+    }
     
     # Header section
     report_lines <- c(report_lines,
@@ -79,6 +138,12 @@ generate_statistical_report_text <- function(analysis_results,
       paste(rep("=", 80), collapse = ""),
       paste("Generated:", Sys.time()),
       paste("Analysis Type:", analysis_type),
+      "",
+      sprintf(
+        "Standard test: each data point is the variant frequency of one species \u00d7 gene/region record within a factor level (n = %s records from %s species). No phylogenetic correction is applied.",
+        analysis_metadata$total_observations %||% "NA",
+        analysis_metadata$n_species %||% "NA"
+      ),
       ""
     )
     
@@ -408,7 +473,7 @@ generate_statistical_report_text <- function(analysis_results,
       # Handle non-parametric dual-factor main effects analysis
       if (!is.null(analysis_results$factor1_main_effect) && !is.null(analysis_results$factor2_main_effect)) {
         report_lines <- c(report_lines,
-          "NON-PARAMETRIC TWO-WAY FACTORIAL ANALYSIS:",
+          "NON-PARAMETRIC TWO-WAY FACTORIAL ANALYSIS (main effects only; interaction not tested):",
           "----------------------------------------"
         )
         
@@ -870,7 +935,8 @@ generate_statistical_report_text <- function(analysis_results,
       "- Statistical tests assess whether observed differences are",
       "  likely due to chance or represent real biological variation.",
       "- Multiple comparison corrections (e.g., Benjamini-Hochberg) are applied",
-      "  to control family-wise error rates in pairwise tests.",
+      "  to control the false discovery rate (Benjamini\u2013Hochberg) in pairwise tests.",
+      "  Tukey HSD controls family-wise error.",
       "- Non-parametric tests (Wilcoxon, Kruskal-Wallis, Dunn's) are preferred",
       "  when data do not meet normality or homogeneity assumptions.",
       "- Intelligent statistical engine automatically selects appropriate tests",

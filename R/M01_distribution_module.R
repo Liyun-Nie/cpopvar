@@ -82,10 +82,23 @@ inherit_data_scoping <- function(submodule_name, submodule_config, global_config
       } else {
         global_scoping$target_var_types
       }
-    }
+    },
+    target_species = submodule_scoping$target_species %||% global_scoping$target_species
   )
   
   return(merged_scoping)
+}
+
+#' Non-empty text for a condition (class + call when the message is blank)
+#' @param e A condition
+#' @param max_chars Truncate deparsed call text to this length
+#' @keywords internal
+condition_text <- function(e, max_chars = 200L) {
+  msg <- conditionMessage(e)
+  if (!is.null(msg) && nzchar(msg)) return(msg)
+  call_txt <- paste(deparse(conditionCall(e) %||% quote(unknown)), collapse = " ")
+  if (nchar(call_txt) > max_chars) call_txt <- paste0(substr(call_txt, 1L, max_chars), "...")
+  paste(c(class(e)[[1]], call_txt), collapse = " | ")
 }
 
 #' M01 Distribution Analysis Module Orchestrator
@@ -322,6 +335,44 @@ run_m01_distribution <- function(pie_data,
     task_name = task_name,
     task_params = task_params
   )
+
+  box_plot <- result$plots$region_boxplot_composite
+  if (!is.null(box_plot)) {
+    if (!is.null(box_plot$summary_table) && is.data.frame(box_plot$summary_table) && nrow(box_plot$summary_table) > 0) {
+      summary_path <- file.path(data_output_dir, "M01_region_boxplot_summary.csv")
+      readr::write_csv(box_plot$summary_table, summary_path)
+      log_message(sprintf("Saved A2 summary table: %s", basename(summary_path)))
+    }
+    outlier_df <- box_plot$outlier_table
+    if (is.null(outlier_df)) outlier_df <- data.frame()
+    outlier_path <- file.path(data_output_dir, "M01_region_boxplot_outliers.csv")
+    readr::write_csv(outlier_df, outlier_path)
+    log_message(sprintf("Saved A2 outlier table: %s (%d rows)", basename(outlier_path), nrow(outlier_df)))
+  }
+  pie_plot <- result$plots$enhanced_pie_matrix
+  comp <- pie_plot$composition_table
+  if ((is.null(comp) || !is.data.frame(comp) || nrow(comp) == 0L) &&
+      is.data.frame(pie_plot$data) && nrow(pie_plot$data) > 0L) {
+    d <- pie_plot$data
+    n <- if ("count" %in% names(d)) d$count else d$n
+    pct <- if ("percentage" %in% names(d)) d$percentage else d$pct
+    rt <- if ("region_type" %in% names(d)) d$region_type else d$region
+    if (!is.null(n) && !is.null(pct) && !is.null(rt)) {
+      comp <- data.frame(
+        species = as.character(d$species),
+        region_type = as.character(rt),
+        var_type = as.character(d$var_type),
+        n = as.numeric(n),
+        pct = as.numeric(pct),
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  if (is.data.frame(comp) && nrow(comp) > 0L) {
+    comp_path <- file.path(data_output_dir, "M01_region_composition.csv")
+    readr::write_csv(comp, comp_path)
+    log_message(sprintf("Saved A4 composition table: %s", basename(comp_path)))
+  }
   
   # ================================================================
   # Phase 1 Pilot: Generate Manifest for Scientific Report System
@@ -551,6 +602,10 @@ run_m01_distribution <- function(pie_data,
                 correlation_result$correlation_results,
                 fdr_method = "BH"
               )
+              valid_fdr <- correlation_result$correlation_results
+              valid_fdr <- valid_fdr[!is.na(valid_fdr$sufficient_data) & valid_fdr$sufficient_data, ]
+              correlation_result$summary_stats$significant_spearman_count <-
+                sum(valid_fdr$spearman_p_fdr < 0.05, na.rm = TRUE)
               
               # Save additional correlation outputs (aligned with M05)
               log_message("M01: Saving correlation analysis results")
@@ -578,10 +633,8 @@ run_m01_distribution <- function(pie_data,
               cat(sprintf("Species excluded (insufficient pairs): %d\n", correlation_result$summary_stats$species_excluded))
               cat(sprintf("Total poiGS-Gene pairs: %d\n", correlation_result$summary_stats$total_pairs))
               cat(sprintf("Mean pairs per species: %.1f\n", correlation_result$summary_stats$mean_pairs_per_species))
-              cat(sprintf("\nMean Pearson correlation: %.3f\n", correlation_result$summary_stats$mean_pearson_r))
-              cat(sprintf("Mean Spearman correlation: %.3f\n", correlation_result$summary_stats$mean_spearman_r))
-              cat(sprintf("\nSignificant correlations (p < 0.05):\n"))
-              cat(sprintf("  - Pearson: %d species\n", correlation_result$summary_stats$significant_pearson_count))
+              cat(sprintf("\nMean Spearman correlation: %.3f\n", correlation_result$summary_stats$mean_spearman_r))
+              cat(sprintf("\nSignificant Spearman correlations (BH FDR p < 0.05, across species):\n"))
               cat(sprintf("  - Spearman: %d species\n", correlation_result$summary_stats$significant_spearman_count))
               sink()
               log_message(sprintf("  - Saved: %s", basename(summary_stats_file)))
@@ -599,7 +652,7 @@ run_m01_distribution <- function(pie_data,
                 )
                 log_message(sprintf("  - Saved heatmap: %s", basename(heatmap_file)))
               }, error = function(e) {
-                warning(sprintf("Failed to generate correlation heatmap: %s", e$message))
+                warning(sprintf("Failed to generate correlation heatmap: %s", condition_text(e)))
               })
               
               # Regression plot
@@ -613,7 +666,7 @@ run_m01_distribution <- function(pie_data,
                 )
                 log_message(sprintf("  - Saved regression plot: %s", basename(regression_file)))
               }, error = function(e) {
-                warning(sprintf("Failed to generate regression plot: %s", e$message))
+                warning(sprintf("Failed to generate regression plot: %s", condition_text(e)))
               })
               
               # Zero pattern distribution plot (FIXED: apply species ordering)
@@ -626,16 +679,13 @@ run_m01_distribution <- function(pie_data,
                   ggplot2::ggplot(ggplot2::aes(x = species, y = count, fill = zero_pattern)) +
                   ggplot2::geom_bar(stat = "identity", position = "fill") +
                   ggplot2::scale_fill_manual(
-                    values = c(
-                      "neither_zero" = "#00A087FF",
-                      "both_zero" = "#DC0000FF",
-                      "poiGS_only" = "#4DBBD5FF",
-                      "gene_only" = "#F39B7FFF"
-                    ),
+                    values = cpop_colors_for_levels(cpop_style(config), c(
+                      "neither_zero", "both_zero", "poiGS_only", "gene_only"
+                    )),
                     labels = c(
                       "neither_zero" = "Both non-zero",
                       "both_zero" = "Both zero",
-                      "poiGS_only" = "poiGS only",
+                      "poiGS_only" = "poIGS only",
                       "gene_only" = "Gene only"
                     )
                   ) +
@@ -652,14 +702,14 @@ run_m01_distribution <- function(pie_data,
                     legend.position = "bottom"
                   )
                 
-                ggplot2::ggsave(
+                cpop_ggsave(
                   zero_plot_file, p_zero,
                   width = 12, height = 6,
                   device = cpopvar_pdf_device
                 )
                 log_message(sprintf("  - Saved: %s", basename(zero_plot_file)))
               }, error = function(e) {
-                warning(sprintf("Failed to generate zero pattern plot: %s", e$message))
+                warning(sprintf("Failed to generate zero pattern plot: %s", condition_text(e)))
               })
               
               # STRATEGY CHANGE: Generate 3 INDEPENDENT histogram density plots
@@ -709,8 +759,11 @@ run_m01_distribution <- function(pie_data,
                                    label = sprintf("N = %d", n_neither),
                                    hjust = 1.1, vjust = 1.5, size = 5, fontface = "bold") +
                   ggplot2::scale_fill_manual(values = c(
-                    "poiGS Frequency" = "#E64B35FF",
-                    "Gene Frequency (Avg)" = "#4DBBD5FF"
+                    "poiGS Frequency" = cpop_class_color(cpop_style(config), "IGS"),
+                    "Gene Frequency (Avg)" = cpop_class_color(cpop_style(config), "CDS")
+                  ), labels = c(
+                    "poiGS Frequency" = "poIGS frequency",
+                    "Gene Frequency (Avg)" = "Gene frequency (mean)"
                   )) +
                   ggplot2::labs(
                     title = "Neither-zero pairs (used for correlation)",
@@ -726,10 +779,10 @@ run_m01_distribution <- function(pie_data,
                 # after_stat(count) still uses density-based calculation, needs explicit scaling
                 bin_width_2 <- diff(range(hist_data_gene_only$frequency, na.rm = TRUE)) / 30
                 p2 <- ggplot2::ggplot(hist_data_gene_only, ggplot2::aes(x = frequency)) +
-                  ggplot2::geom_histogram(bins = 30, alpha = 0.6, fill = "#4DBBD5FF") +
+                  ggplot2::geom_histogram(bins = 30, alpha = 0.6, fill = cpop_class_color(cpop_style(config), "CDS")) +
                   # Scale density to match histogram: density * N * bin_width
                   ggplot2::geom_density(ggplot2::aes(y = ggplot2::after_stat(density) * n_gene_only * bin_width_2), 
-                                       alpha = 0.3, fill = "#4DBBD5FF") +
+                                       alpha = 0.3, fill = cpop_class_color(cpop_style(config), "CDS")) +
                   ggplot2::annotate("text", x = Inf, y = Inf, 
                                    label = sprintf("N = %d", n_gene_only),
                                    hjust = 1.1, vjust = 1.5, size = 5, fontface = "bold") +
@@ -744,10 +797,10 @@ run_m01_distribution <- function(pie_data,
                 # CRITICAL FIX: Manually scale density to histogram bin width
                 bin_width_3 <- diff(range(hist_data_poigs_only$frequency, na.rm = TRUE)) / 30
                 p3 <- ggplot2::ggplot(hist_data_poigs_only, ggplot2::aes(x = frequency)) +
-                  ggplot2::geom_histogram(bins = 30, alpha = 0.6, fill = "#E64B35FF") +
+                  ggplot2::geom_histogram(bins = 30, alpha = 0.6, fill = cpop_class_color(cpop_style(config), "IGS")) +
                   # Scale density to match histogram: density * N * bin_width
                   ggplot2::geom_density(ggplot2::aes(y = ggplot2::after_stat(density) * n_poigs_only * bin_width_3), 
-                                       alpha = 0.3, fill = "#E64B35FF") +
+                                       alpha = 0.3, fill = cpop_class_color(cpop_style(config), "IGS")) +
                   ggplot2::annotate("text", x = Inf, y = Inf, 
                                    label = sprintf("N = %d", n_poigs_only),
                                    hjust = 1.1, vjust = 1.5, size = 5, fontface = "bold") +
@@ -759,19 +812,19 @@ run_m01_distribution <- function(pie_data,
                   ggplot2::theme_classic()
                 
                 # Save 3 independent PDF files
-                ggplot2::ggsave(file.path(corr_output_dir, "M01_histogram_density_1_neither_zero.pdf"), 
+                cpop_ggsave(file.path(corr_output_dir, "M01_histogram_density_1_neither_zero.pdf"), 
                                p1, width = 10, height = 6, device = cpopvar_pdf_device)
                 log_message("  - Saved: M01_histogram_density_1_neither_zero.pdf")
                 
-                ggplot2::ggsave(file.path(corr_output_dir, "M01_histogram_density_2_gene_only.pdf"), 
+                cpop_ggsave(file.path(corr_output_dir, "M01_histogram_density_2_gene_only.pdf"), 
                                p2, width = 10, height = 6, device = cpopvar_pdf_device)
                 log_message("  - Saved: M01_histogram_density_2_gene_only.pdf")
                 
-                ggplot2::ggsave(file.path(corr_output_dir, "M01_histogram_density_3_poigs_only.pdf"), 
+                cpop_ggsave(file.path(corr_output_dir, "M01_histogram_density_3_poigs_only.pdf"), 
                                p3, width = 10, height = 6, device = cpopvar_pdf_device)
                 log_message("  - Saved: M01_histogram_density_3_poigs_only.pdf")
               }, error = function(e) {
-                warning(sprintf("Failed to generate histogram density plots: %s", e$message))
+                warning(sprintf("Failed to generate histogram density plots: %s", condition_text(e)))
               })
               
               result$poigs_gene_correlation_results <- list(
@@ -791,12 +844,11 @@ run_m01_distribution <- function(pie_data,
           warning("M01: No poiGS data could be built")
         }
         }, error = function(e) {
-          # CRITICAL ERROR HANDLER: Isolate Part B-2 failures
-          error_msg <- sprintf("M01 Part B-2 (poiGS-Gene Correlation) encountered an error: %s", e$message)
+          txt <- condition_text(e)
+          error_msg <- sprintf("M01 Part B-2 (poiGS-Gene Correlation) encountered an error: %s", txt)
           log_message(error_msg, level = "error")
           warning(error_msg)
-          # Store error for diagnostic purposes
-          result$poigs_gene_correlation_error <- e$message
+          result$poigs_gene_correlation_error <- txt
         })
       }
     }
@@ -840,6 +892,17 @@ run_m01_distribution <- function(pie_data,
     # Extract enabled sub-modules for sequence variants
     seq_params <- get_task_parameter(task_params, config, "sequence_variants", default = list(), log_default = FALSE)
     enabled_submodules_seq_variants <- get_task_parameter(seq_params, config, "enabled_submodules", default = c(), log_default = FALSE)
+
+    # Scope P02 once for C-1/C-2/C-3. P01 is joined to P02 (species, position) whitelists.
+    part_c_target_species <- inherit_data_scoping("cds_snp_annotation", list(), task_params)$target_species
+    filtered_data_file <- scope_file_by_species(
+      file.path(dirname(output_dir), "processed_data", "P02_filtered", "variants_filtered.csv"),
+      part_c_target_species
+    )
+    preprocessed_data_file <- file.path(
+      dirname(output_dir),
+      "processed_data", "P01_preprocessed", "annotated_variants_ira_only.csv"
+    )
     
     # Part C-1: CDS SNP Annotation
     cds_params <- get_task_parameter(seq_params, config, "cds_snp_annotation", default = list(), log_default = FALSE)
@@ -855,17 +918,6 @@ run_m01_distribution <- function(pie_data,
         # Create output directory (NEW: three-tier architecture)
         cds_output_dir <- file.path(output_dir, "M01_distribution", "sequence_variants", "cds_snp_annotation")
         dir.create(cds_output_dir, recursive = TRUE, showWarnings = FALSE)
-      
-      # Get data file paths from session
-      filtered_data_file <- file.path(
-        dirname(output_dir),
-        "processed_data", "P02_filtered", "variants_filtered.csv"
-      )
-      
-      preprocessed_data_file <- file.path(
-        dirname(output_dir),
-        "processed_data", "P01_preprocessed", "annotated_variants_ira_only.csv"
-      )
       
       if (!file.exists(filtered_data_file)) {
         warning(sprintf("M01: Filtered data file not found: %s", filtered_data_file))
@@ -944,19 +996,6 @@ run_m01_distribution <- function(pie_data,
               # Step 6: Generate visualizations
               log_message("M01: Generating CDS SNP annotation visualizations...")
               
-              # Plot 1: S/N ratio barplot
-              sn_barplot_file <- file.path(cds_output_dir, "M01_cds_sn_ratio_barplot.pdf")
-              tryCatch({
-                generate_sn_ratio_barplot(
-                  ratio_results$species_stats,
-                  sn_barplot_file,
-                  config
-                )
-                log_message(sprintf("  - Saved: %s", basename(sn_barplot_file)))
-              }, error = function(e) {
-                warning(sprintf("Failed to generate S/N ratio barplot: %s", e$message))
-              })
-              
               # Plot 2: Scatter plot
               scatter_file <- file.path(cds_output_dir, "M01_syn_vs_nonsyn_scatter.pdf")
               tryCatch({
@@ -967,9 +1006,21 @@ run_m01_distribution <- function(pie_data,
                 )
                 log_message(sprintf("  - Saved: %s", basename(scatter_file)))
               }, error = function(e) {
-                warning(sprintf("Failed to generate scatter plot: %s", e$message))
+                warning(sprintf("Failed to generate scatter plot: %s", condition_text(e)))
               })
               
+              sn_bar_file <- file.path(cds_output_dir, "M01_cds_sn_ratio_barplot.pdf")
+              tryCatch({
+                generate_sn_ratio_barplot(
+                  ratio_results$species_stats,
+                  sn_bar_file,
+                  config
+                )
+                log_message(sprintf("  - Saved: %s", basename(sn_bar_file)))
+              }, error = function(e) {
+                warning(sprintf("Failed to generate S/N ratio barplot: %s", condition_text(e)))
+              })
+
               # Plot 3: Site type composition
               composition_file <- file.path(cds_output_dir, "M01_site_type_composition.pdf")
               tryCatch({
@@ -980,7 +1031,7 @@ run_m01_distribution <- function(pie_data,
                 )
                 log_message(sprintf("  - Saved: %s", basename(composition_file)))
               }, error = function(e) {
-                warning(sprintf("Failed to generate composition barplot: %s", e$message))
+                warning(sprintf("Failed to generate composition barplot: %s", condition_text(e)))
               })
               
               result$cds_snp_annotation_results <- list(
@@ -995,12 +1046,11 @@ run_m01_distribution <- function(pie_data,
         }
       }
       }, error = function(e) {
-        # CRITICAL ERROR HANDLER: Isolate Part C-1 failures to prevent blocking Part C-2
-        error_msg <- sprintf("M01 Part C-1 (CDS SNP Annotation) encountered an error: %s", e$message)
+        txt <- condition_text(e)
+        error_msg <- sprintf("M01 Part C-1 (CDS SNP Annotation) encountered an error: %s", txt)
         log_message(error_msg, level = "error")
         warning(error_msg)
-        # Store error but continue to Part C-2
-        result$cds_snp_annotation_error <- e$message
+        result$cds_snp_annotation_error <- txt
       })
     }
     
@@ -1023,17 +1073,6 @@ run_m01_distribution <- function(pie_data,
       pseudocount <- get_task_parameter(igs_params, config, "pseudocount", default = 1, log_default = TRUE)
       min_indel_length <- get_task_parameter(igs_params, config, "min_indel_length", default = 2, log_default = TRUE)
       min_species_for_sharing <- get_task_parameter(igs_params, config, "min_species_for_sharing", default = 3, log_default = TRUE)
-      
-      # Define data file paths
-      filtered_data_file <- file.path(
-        dirname(output_dir),
-        "processed_data", "P02_filtered", "variants_filtered.csv"
-      )
-      
-      preprocessed_data_file <- file.path(
-        dirname(output_dir),
-        "processed_data", "P01_preprocessed", "annotated_variants_ira_only.csv"
-      )
       
       if (!file.exists(filtered_data_file)) {
         warning(sprintf("M01: Filtered data file not found: %s", filtered_data_file))
@@ -1058,7 +1097,7 @@ run_m01_distribution <- function(pie_data,
             generate_snp_indel_count_barplot(snp_indel_stats, count_barplot_file, config)
             log_message(sprintf("    Saved: %s", basename(count_barplot_file)))
           }, error = function(e) {
-            warning(sprintf("Failed to generate SNP/INDEL count barplot: %s", e$message))
+            warning(sprintf("Failed to generate SNP/INDEL count barplot: %s", condition_text(e)))
           })
           
           # Plot 2: Ratio lineplot
@@ -1067,7 +1106,7 @@ run_m01_distribution <- function(pie_data,
             generate_snp_indel_ratio_lineplot(snp_indel_stats, ratio_lineplot_file, config)
             log_message(sprintf("    Saved: %s", basename(ratio_lineplot_file)))
           }, error = function(e) {
-            warning(sprintf("Failed to generate SNP/INDEL ratio lineplot: %s", e$message))
+            warning(sprintf("Failed to generate SNP/INDEL ratio lineplot: %s", condition_text(e)))
           })
           
           log_message("M01: Part 1 completed - SNP/INDEL ratio analysis")
@@ -1127,7 +1166,7 @@ run_m01_distribution <- function(pie_data,
                     generate_indel_length_histogram_filtered(indel_data, hist_filtered_file, config, min_indel_length)
                     log_message(sprintf("    Saved: %s", basename(hist_filtered_file)))
                   }, error = function(e) {
-                    warning(sprintf("Failed to generate histogram (filtered): %s", e$message))
+                    warning(sprintf("Failed to generate histogram (filtered): %s", condition_text(e)))
                   })
                 }
                 
@@ -1144,7 +1183,7 @@ run_m01_distribution <- function(pie_data,
                     )
                     log_message(sprintf("    Saved: %s", basename(boxplot_comp_file)))
                   }, error = function(e) {
-                    warning(sprintf("Failed to generate boxplot comparison: %s", e$message))
+                    warning(sprintf("Failed to generate boxplot comparison: %s", condition_text(e)))
                   })
                 }
                 
@@ -1159,7 +1198,7 @@ run_m01_distribution <- function(pie_data,
                   )
                   log_message(sprintf("    Saved: %s", basename(summary_comp_file)))
                 }, error = function(e) {
-                  warning(sprintf("Failed to generate summary statistics plot: %s", e$message))
+                  warning(sprintf("Failed to generate summary statistics plot: %s", condition_text(e)))
                 })
                 
                 log_message("M01: Part 2 completed - INDEL length features analysis")
@@ -1190,7 +1229,7 @@ run_m01_distribution <- function(pie_data,
                     generate_shared_indel_upset_plot(upset_matrix, upset_file, config)
                     log_message(sprintf("    Saved: %s", basename(upset_file)))
                   }, error = function(e) {
-                    warning(sprintf("Failed to generate UpSet plot: %s", e$message))
+                    warning(sprintf("Failed to generate UpSet plot: %s", condition_text(e)))
                   })
                 }
                 
@@ -1220,7 +1259,7 @@ run_m01_distribution <- function(pie_data,
                       generate_species_clustering_dendrogram(clustering_result$hc, dendrogram_file, config)
                       log_message(sprintf("  - Saved dendrogram: %s", basename(dendrogram_file)))
                     }, error = function(e) {
-                      warning(sprintf("Failed to generate dendrogram: %s", e$message))
+                      warning(sprintf("Failed to generate dendrogram: %s", condition_text(e)))
                     })
                     
                     log_message("M01: Part 4 completed - Jaccard-based species clustering")
@@ -1242,11 +1281,11 @@ run_m01_distribution <- function(pie_data,
       }
       }, error = function(e) {
         # CRITICAL ERROR HANDLER: Isolate Part C-2 failures
-        error_msg <- sprintf("M01 Part C-2 (IGS Variant Features) encountered an error: %s", e$message)
+        txt <- condition_text(e)
+        error_msg <- sprintf("M01 Part C-2 (IGS Variant Features) encountered an error: %s", txt)
         log_message(error_msg, level = "error")
         warning(error_msg)
-        # Store error for diagnostic purposes
-        result$igs_variant_features_error <- e$message
+        result$igs_variant_features_error <- txt
       })
     }
     
@@ -1285,20 +1324,19 @@ run_m01_distribution <- function(pie_data,
           sn_file <- file.path(grstat_output_dir, "M01_genome_region_sn_ratio.csv")
           readr::write_csv(sn_region_stats, sn_file)
           log_message("  - Saved: M01_genome_region_sn_ratio.csv")
+
+          sn_bar_file <- file.path(grstat_output_dir, "M01_genome_region_sn_ratio_barplot.pdf")
+          tryCatch({
+            generate_genome_region_sn_ratio_barplot(sn_region_stats, sn_bar_file, config)
+            log_message("  - Saved: M01_genome_region_sn_ratio_barplot.pdf")
+          }, error = function(e) {
+            warning(sprintf("Failed to generate genome-region S/N barplot: %s", condition_text(e)))
+          })
           
           # Save detailed site classification (for verification)
           sn_site_file <- file.path(grstat_output_dir, "M01_genome_region_cds_snp_site_classification.csv")
           readr::write_csv(sn_site_classification, sn_site_file)
           log_message("  - Saved: M01_genome_region_cds_snp_site_classification.csv")
-          
-          # Generate visualization 1: S/N Ratio Barplot with significance
-          sn_plot_file <- file.path(grstat_output_dir, "M01_genome_region_sn_ratio_barplot.pdf")
-          tryCatch({
-            generate_genome_region_sn_ratio_barplot(sn_region_stats, sn_plot_file, config)
-            log_message("  - Saved: M01_genome_region_sn_ratio_barplot.pdf")
-          }, error = function(e) {
-            warning(sprintf("Failed to generate S/N ratio barplot: %s", e$message))
-          })
           
           # Generate visualization 2: Site Type Composition
           composition_plot_file <- file.path(grstat_output_dir, "M01_genome_region_site_type_composition.pdf")
@@ -1306,7 +1344,7 @@ run_m01_distribution <- function(pie_data,
             generate_genome_region_site_type_composition(sn_region_stats, composition_plot_file, config)
             log_message("  - Saved: M01_genome_region_site_type_composition.pdf")
           }, error = function(e) {
-            warning(sprintf("Failed to generate site type composition plot: %s", e$message))
+            warning(sprintf("Failed to generate site type composition plot: %s", condition_text(e)))
           })
           
           # Generate visualization 3: Syn vs Nonsyn Scatter
@@ -1315,7 +1353,7 @@ run_m01_distribution <- function(pie_data,
             generate_genome_region_syn_vs_nonsyn_scatter(sn_region_stats, scatter_plot_file, config)
             log_message("  - Saved: M01_genome_region_syn_vs_nonsyn_scatter.pdf")
           }, error = function(e) {
-            warning(sprintf("Failed to generate syn vs nonsyn scatter plot: %s", e$message))
+            warning(sprintf("Failed to generate syn vs nonsyn scatter plot: %s", condition_text(e)))
           })
         } else {
           warning("M01: No S/N ratio data by genome region (all species may lack valid IR regions)")
@@ -1348,7 +1386,7 @@ run_m01_distribution <- function(pie_data,
             generate_genome_region_snp_indel_ratio_plot(snp_indel_region_stats, snp_indel_plot_file, config)
             log_message("  - Saved: M01_genome_region_snp_indel_ratio_barplot.pdf")
           }, error = function(e) {
-            warning(sprintf("Failed to generate SNP/INDEL ratio barplot: %s", e$message))
+            warning(sprintf("Failed to generate SNP/INDEL ratio barplot: %s", condition_text(e)))
           })
           
           # Generate visualization 2: SNP/INDEL Ratio Lineplot (trends across species)
@@ -1357,7 +1395,7 @@ run_m01_distribution <- function(pie_data,
             generate_genome_region_snp_indel_ratio_lineplot(snp_indel_region_stats, lineplot_file, config)
             log_message("  - Saved: M01_genome_region_snp_indel_ratio_lineplot.pdf")
           }, error = function(e) {
-            warning(sprintf("Failed to generate SNP/INDEL ratio lineplot: %s", e$message))
+            warning(sprintf("Failed to generate SNP/INDEL ratio lineplot: %s", condition_text(e)))
           })
           
           # Generate visualization 3: SNP/INDEL Count Stacked Barplot
@@ -1366,7 +1404,7 @@ run_m01_distribution <- function(pie_data,
             generate_genome_region_snp_indel_count_barplot(snp_indel_region_stats, count_plot_file, config)
             log_message("  - Saved: M01_genome_region_snp_indel_count_barplot.pdf")
           }, error = function(e) {
-            warning(sprintf("Failed to generate SNP/INDEL count barplot: %s", e$message))
+            warning(sprintf("Failed to generate SNP/INDEL count barplot: %s", condition_text(e)))
           })
         } else {
           warning("M01: No SNP/INDEL ratio data by genome region (all species may lack valid IR regions)")
@@ -1375,10 +1413,11 @@ run_m01_distribution <- function(pie_data,
         log_message("M01: Genome region statistics completed successfully")
         
       }, error = function(e) {
-        error_msg <- sprintf("M01 Part C-3 (Genome Region Statistics) encountered an error: %s", e$message)
+        txt <- condition_text(e)
+        error_msg <- sprintf("M01 Part C-3 (Genome Region Statistics) encountered an error: %s", txt)
         log_message(error_msg, level = "error")
         warning(error_msg)
-        result$genome_region_stats_error <- e$message
+        result$genome_region_stats_error <- txt
       })
     }
   }

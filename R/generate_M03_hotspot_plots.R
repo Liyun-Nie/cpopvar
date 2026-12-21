@@ -72,7 +72,7 @@ generate_M03_hotspot_plots <- function(normalized_data,
     threshold_mode <- get_task_parameter(task_params, config, "threshold_mode", "ratio")  # "ratio" or "absolute"
     region_filter <- get_task_parameter(task_params, config, "region_filter", "CDS")
     var_type_filter <- get_task_parameter(task_params, config, "var_type_filter", "snp")
-    plot_types <- get_task_parameter(task_params, config, "plot_types", c("global_heatmap", "global_pca", "upset", "hotspot_correlation", "dual_enrichment", "statistical_test"))
+    plot_types <- get_task_parameter(task_params, config, "plot_types", c("global_heatmap", "global_pca", "upset", "hotspot_correlation", "dual_enrichment", "statistical_test", "rank_concordance"))
     
     # Enhanced clustering parameters
     cluster_rows <- get_task_parameter(task_params, config, "cluster_rows", TRUE)
@@ -361,9 +361,14 @@ generate_M03_hotspot_plots <- function(normalized_data,
           } else {
             binary_corr_data$P_value <- NA
           }
+          if (!is.null(hotspot_correlation_result$correlation_data$binary_pvalues_adj)) {
+            binary_corr_data$P_adj <- as.vector(hotspot_correlation_result$correlation_data$binary_pvalues_adj)
+          } else {
+            binary_corr_data$P_adj <- NA
+          }
           
           binary_corr_data$Analysis_Type <- "Binary_Presence_Absence"
-          binary_corr_data$Significant <- ifelse(is.na(binary_corr_data$P_value), FALSE, binary_corr_data$P_value < 0.05)
+          binary_corr_data$Significant <- ifelse(is.na(binary_corr_data$P_adj), FALSE, binary_corr_data$P_adj < 0.05)
           
           binary_csv_filename <- "M03_core_shared_correlation_details.csv"
           binary_csv_path <- file.path(task_output_dir, binary_csv_filename)
@@ -573,223 +578,46 @@ generate_M03_hotspot_plots <- function(normalized_data,
     
     # Step 5: Perform Statistical Testing for Sharing Randomness
     if ("statistical_test" %in% plot_types) {
-      log_message("M03 Step 5: Performing statistical tests for sharing pattern randomness")
-      
-      # CRITICAL FIX: Pass the complete core_hotspots structure which contains all_gene_sharing
-      if (!is.null(core_hotspots) && !is.null(core_hotspots$all_gene_sharing)) {
-        statistical_result <- perform_sharing_statistical_test(
-          hotspot_analysis_results = core_hotspots,  # Pass the complete structure
-          config = config,
-          task_params = task_params
-        )
+      log_message("M03 Step 5: Species-stratified permutation test of hotspot sharing")
+
+      statistical_result <- NULL
+      stats_path <- NULL
+      if (!is.null(all_genes_ranked) && nrow(all_genes_ranked) > 0) {
+        statistical_result <- tryCatch({
+          run_hotspot_sharing_permutation(
+            ranked_df = all_genes_ranked,
+            config = config,
+            task_params = task_params,
+            output_dir = task_output_dir,
+            locus_col = "gene",
+            region_type = "CDS",
+            module = "M03_hotspot",
+            output_prefix = "M03"
+          )
+        }, error = function(e) {
+          log_message(sprintf("M03 permutation test failed: %s", e$message), level = "error")
+          NULL
+        })
       } else {
-        log_message("Core hotspots analysis results missing - cannot perform statistical test", level = "error")
-        statistical_result <- NULL
+        log_message("M03: ranked gene table missing - cannot run permutation test", level = "error")
       }
-      
-      # Alternative approach if core_hotspots is missing - create minimal structure
-      if (is.null(statistical_result) && !is.null(candidate_hotspots)) {
-        log_message("Attempting statistical test with candidate hotspots data", level = "warning")
-        
-        # Create gene sharing summary from candidate hotspots
-        temp_gene_sharing <- candidate_hotspots %>%
-          dplyr::group_by(gene) %>%
-          dplyr::summarise(
-            num_species = dplyr::n_distinct(species),
-            mean_frequency = mean(frequency_per_kb, na.rm = TRUE),
-            .groups = "drop"
-          )
-        
-        statistical_result <- perform_sharing_statistical_test(
-          hotspot_analysis_results = list(
-            all_gene_sharing = temp_gene_sharing,
-            parameters = list(
-              total_species = length(unique(normalized_data$species))
-            )
-          ),
-          config = config,
-          task_params = task_params
-        )
-      }
-      
+
       if (!is.null(statistical_result)) {
-        log_message("M03: Statistical test completed successfully - preparing to save results")
-        
-        # Initialize stats_path to avoid undefined variable errors
-        stats_filename <- "M03_core_shared_statistical_tests.txt"
-        stats_path <- file.path(task_output_dir, stats_filename)
-        
-        # Save statistical test results - TXT report
-        if (!is.null(statistical_result$report)) {
-          tryCatch({
-            writeLines(statistical_result$report, stats_path)
-            log_message(sprintf("M03: [SUCCESS] Successfully saved statistical test report: %s", stats_path))
-          }, error = function(e) {
-            log_message(sprintf("M03: [ERROR] Failed to save statistical test report: %s", e$message), level = "error")
-          })
-        } else {
-          log_message("M03: Statistical test report is NULL - skipping TXT export", level = "warning")
-          # Create a placeholder report for debugging
-          placeholder_report <- c(
-            "=== STATISTICAL TEST REPORT ===",
-            "Status: Statistical test completed but report data is NULL",
-            sprintf("Analysis Date: %s", Sys.time()),
-            "This indicates an issue with the statistical test function return values."
-          )
-          writeLines(placeholder_report, stats_path)
-          log_message(sprintf("M03: Created placeholder statistical report: %s", stats_path))
-        }
-        
-        # Save detailed CSV results - Chi-square test
-        if (!is.null(statistical_result$comparison_table)) {
-          comparison_data <- statistical_result$comparison_table
-          log_message(sprintf("M03: Preparing to save chi-square test data (%d rows, %d cols)", 
-                             nrow(comparison_data), ncol(comparison_data)))
-                             
-          chisq_csv_filename <- "M03_core_shared_chisquare_details.csv"
-          chisq_csv_path <- file.path(task_output_dir, chisq_csv_filename)
-          
-          tryCatch({
-            write.csv(comparison_data, chisq_csv_path, row.names = FALSE)
-            log_message(sprintf("M03: [SUCCESS] Successfully saved chi-square test details: %s", chisq_csv_path))
-          }, error = function(e) {
-            log_message(sprintf("M03: [ERROR] Failed to save chi-square test details: %s", e$message), level = "error")
-          })
-        } else {
-          log_message("M03: Chi-square test comparison table is NULL - skipping CSV export", level = "warning")
-        }
-        
-        # Save detailed CSV results - Gene-by-gene hypergeometric test
-        if (!is.null(statistical_result$tests$hypergeometric)) {
-          log_message("M03: Preparing to save gene-by-gene hypergeometric test data")
-          
-          # Save individual gene-level test results
-          if (!is.null(statistical_result$tests$hypergeometric$all_gene_results) && 
-              nrow(statistical_result$tests$hypergeometric$all_gene_results) > 0) {
-            
-            gene_level_data <- statistical_result$tests$hypergeometric$all_gene_results
-            
-            log_message(sprintf("M03: Gene-level hypergeometric data ready (%d genes, %d cols)", 
-                               nrow(gene_level_data), ncol(gene_level_data)))
-            
-            # Save complete gene-level results
-            gene_level_csv_filename <- "M03_core_shared_hypergeometric_tests.csv"
-            gene_level_csv_path <- file.path(task_output_dir, gene_level_csv_filename)
-            
-            tryCatch({
-              write.csv(gene_level_data, gene_level_csv_path, row.names = FALSE)
-              log_message(sprintf("M03: [SUCCESS] Successfully saved gene-level hypergeometric tests: %s", gene_level_csv_path))
-            }, error = function(e) {
-              log_message(sprintf("M03: [ERROR] Failed to save gene-level hypergeometric tests: %s", e$message), level = "error")
-            })
-            
-            # Save driver genes summary
-            driver_genes_summary <- data.frame(
-              category = c(rep("Private", nrow(statistical_result$tests$hypergeometric$private_drivers %||% data.frame())),
-                          rep("Core", nrow(statistical_result$tests$hypergeometric$core_drivers %||% data.frame()))),
-              rbind(
-                statistical_result$tests$hypergeometric$private_drivers %||% data.frame()[0,],
-                statistical_result$tests$hypergeometric$core_drivers %||% data.frame()[0,]
-              ),
-              stringsAsFactors = FALSE
-            )
-            
-            if (nrow(driver_genes_summary) > 0) {
-              driver_csv_filename <- "M03_core_shared_driver_genes_summary.csv"
-              driver_csv_path <- file.path(task_output_dir, driver_csv_filename)
-              
-              tryCatch({
-                write.csv(driver_genes_summary, driver_csv_path, row.names = FALSE)
-                log_message(sprintf("M03: [SUCCESS] Successfully saved driver genes summary: %s", driver_csv_path))
-              }, error = function(e) {
-                log_message(sprintf("M03: [ERROR] Failed to save driver genes summary: %s", e$message), level = "error")
-              })
-            }
-            
-            # Create legacy format summary for backward compatibility
-            hypergeom_summary <- data.frame(
-              test_method = "Gene-by-gene Hypergeometric Analysis",
-              total_genes_tested = statistical_result$tests$hypergeometric$total_genes_tested %||% 0,
-              private_genes_tested = statistical_result$tests$hypergeometric$private_genes_tested %||% 0,
-              core_genes_tested = statistical_result$tests$hypergeometric$core_genes_tested %||% 0,
-              significant_private_drivers = statistical_result$tests$hypergeometric$significant_private_drivers %||% 0,
-              significant_core_drivers = statistical_result$tests$hypergeometric$significant_core_drivers %||% 0,
-              alpha_level = statistical_result$tests$hypergeometric$alpha_level %||% 0.05,
-              method_description = statistical_result$tests$hypergeometric$method_description %||% "Gene-by-gene analysis",
-              stringsAsFactors = FALSE
-            )
-          } else {
-            # Fallback summary if no detailed results
-            hypergeom_summary <- data.frame(
-              test_method = "Gene-by-gene Hypergeometric Analysis",
-              total_genes_tested = 0,
-              private_genes_tested = 0,
-              core_genes_tested = 0,
-              significant_private_drivers = 0,
-              significant_core_drivers = 0,
-              alpha_level = 0.05,
-              method_description = "No gene-level results available",
-              stringsAsFactors = FALSE
-            )
-          }
-          
-          # Use summary as the main hypergeometric data for legacy compatibility
-          hypergeom_data <- hypergeom_summary
-          
-          log_message(sprintf("M03: Hypergeometric test data ready (%d rows, %d cols)", 
-                             nrow(hypergeom_data), ncol(hypergeom_data)))
-          
-          hypergeom_csv_filename <- "M03_core_shared_hypergeometric_details.csv"
-          hypergeom_csv_path <- file.path(task_output_dir, hypergeom_csv_filename)
-          
-          tryCatch({
-            write.csv(hypergeom_data, hypergeom_csv_path, row.names = FALSE)
-            log_message(sprintf("M03: [SUCCESS] Successfully saved hypergeometric test details: %s", hypergeom_csv_path))
-          }, error = function(e) {
-            log_message(sprintf("M03: [ERROR] Failed to save hypergeometric test details: %s", e$message), level = "error")
-          })
-        } else {
-          log_message("M03: Hypergeometric test data is NULL - skipping CSV export", level = "warning")
-        }
-        
-        # Save comprehensive statistics summary
-        if (!is.null(statistical_result$sharing_summary)) {
-          summary_data <- data.frame(
-            statistic = c("total_genes", "total_species", "mean_sharing", "median_sharing", 
-                         "max_sharing", "genes_in_multiple_species", "genes_in_all_species"),
-            value = c(
-              statistical_result$sharing_summary$total_genes,
-              statistical_result$sharing_summary$total_species,
-              statistical_result$sharing_summary$mean_sharing,
-              statistical_result$sharing_summary$median_sharing,
-              statistical_result$sharing_summary$max_sharing,
-              statistical_result$sharing_summary$genes_in_multiple_species,
-              statistical_result$sharing_summary$genes_in_all_species
-            ),
-            stringsAsFactors = FALSE
-          )
-          
-          summary_csv_filename <- "M03_core_shared_sharing_statistics.csv"
-          summary_csv_path <- file.path(task_output_dir, summary_csv_filename)
-          write.csv(summary_data, summary_csv_path, row.names = FALSE)
-          log_message(sprintf("M03: Saved sharing statistics summary: %s", summary_csv_path))
-        }
-        
+        log_message("M03: Permutation test completed - results written")
+        stats_path <- statistical_result$files$report %||% file.path(task_output_dir, "M03_locus_sharing_permutation_report.txt")
         results[["statistical_test"]] <- list(
           data = statistical_result,
           file_path = stats_path,
-          detailed_files = list(
-            chisq_details = if(exists("chisq_csv_path")) chisq_csv_path else NULL,
-            hypergeom_details = if(exists("hypergeom_csv_path")) hypergeom_csv_path else NULL,
-            summary_stats = if(exists("summary_csv_path")) summary_csv_path else NULL
-          ),
+          detailed_files = statistical_result$files,
           metadata = list(
-            tests_performed = names(statistical_result$tests),
-            significant_results = statistical_result$significant_results
+            method = "species_stratified_permutation",
+            n_permutations = statistical_result$meta$n_permutations,
+            seed = statistical_result$meta$seed
           )
         )
         plots_generated <- c(plots_generated, "statistical_test")
-        log_message(sprintf("M03: Saved statistical test results: %s", stats_path))
+        log_message(sprintf("M03: Saved permutation test results: %s", stats_path))
+        
         
         # =================================================================
         # PHASE 5b: POST-STATISTICAL FUNCTIONAL ENRICHMENT ANALYSIS
@@ -814,6 +642,10 @@ generate_M03_hotspot_plots <- function(normalized_data,
                                length(core_genes_list), length(private_genes_list), length(all_candidate_genes)))
             
             enrichment_results_combined <- list()
+
+            expected_categories <- get_task_parameter(task_params, config, "expected_gene_categories",
+                                                     c("Other Functional Genes", "Unknown Function Genes",
+                                                       "Photosynthesis Related", "Self-Replication Related"))
             
             # 1. Core shared genes functional enrichment
             if (length(core_genes_list) > 0) {
@@ -821,11 +653,6 @@ generate_M03_hotspot_plots <- function(normalized_data,
               
               if (length(core_genes_with_annotations) > 0) {
                 log_message(sprintf("Performing functional enrichment for %d core shared genes", length(core_genes_with_annotations)))
-                
-                # Get expected categories from configuration  
-                expected_categories <- get_task_parameter(task_params, config, "expected_gene_categories", 
-                                                         c("Other Functional Genes", "Unknown Function Genes", 
-                                                           "Photosynthesis Related", "Self-Replication Related"))
                 
                 core_enrichment <- perform_functional_enrichment(
                   target_genes = core_genes_list,
@@ -990,6 +817,40 @@ generate_M03_hotspot_plots <- function(normalized_data,
           log_message("M03: Post-statistical functional enrichment analysis completed successfully")
           plots_generated <- c(plots_generated, "post_statistical_enrichment")
         }
+      }
+    }
+
+    # Step 5c: Threshold-free continuous-rank concordance test
+    if ("rank_concordance" %in% plot_types) {
+      log_message("M03 Step 5c: Threshold-free continuous-rank concordance test")
+      rank_result <- tryCatch({
+        run_hotspot_rank_concordance(
+          ranked_df = all_genes_ranked,
+          config = config,
+          task_params = task_params,
+          output_dir = task_output_dir,
+          locus_col = "gene",
+          region_type = "CDS",
+          module = "M03_hotspot",
+          output_prefix = "M03"
+        )
+      }, error = function(e) {
+        log_message(sprintf("M03 rank concordance test failed: %s", e$message), level = "error")
+        NULL
+      })
+      if (!is.null(rank_result)) {
+        results[["rank_concordance"]] <- list(
+          data = rank_result,
+          file_path = rank_result$files$report,
+          detailed_files = rank_result$files,
+          metadata = list(
+            method = "within_species_rank_label_permutation",
+            n_permutations = rank_result$meta$n_permutations,
+            seed = rank_result$meta$seed
+          )
+        )
+        plots_generated <- c(plots_generated, "rank_concordance")
+        log_message(sprintf("M03: Saved rank concordance results: %s", rank_result$files$report))
       }
     }
     

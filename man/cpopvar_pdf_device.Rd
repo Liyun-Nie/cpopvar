@@ -19,8 +19,12 @@ cpopvar_pdf_device(filename, width, height, ...)
 Invisibly returns the active graphics device number.
 }
 \description{
-Use Cairo whenever it is available. The native Windows PDF device can
-silently omit text grobs from ggplot2/grid output under some R/ggplot2
-combinations, so it is retained only as an explicit last-resort fallback.
+Prefer Cairo when it can actually open. Some hosts (notably GitHub Actions
+macOS) report \code{capabilities("cairo") == TRUE} but \code{cairo_pdf()} only emits
+a warning such as \verb{failed to load cairo DLL} and does not open a usable
+device. Catch those warnings (and hard errors), then fall back to the
+native PDF device. The native Windows PDF device can silently omit text
+grobs under some R/ggplot2 combinations, so Cairo remains the preferred
+path when it opens successfully.
 }
 \keyword{internal}

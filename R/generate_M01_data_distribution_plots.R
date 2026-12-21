@@ -89,10 +89,16 @@ generate_M01_data_distribution_plots <- function(pie_data,
     } else if (plot_type == "region_boxplot_composite") {
       # Generate composite boxplot + scatter plot
       log_message(sprintf("Data for boxplot: %d rows, %d cols", nrow(plot_data), ncol(plot_data)))
+      box_params <- task_params
+      if (!is.null(box_params)) {
+        box_params$outlier_detection <- outlier_detection
+      } else {
+        box_params <- list(outlier_detection = outlier_detection)
+      }
       plot_result <- generate_region_boxplot_composite(
         plot_data,
         config = config,
-        task_params = task_params
+        task_params = box_params
       )
       
     } else if (plot_type == "enhanced_pie_matrix") {
@@ -120,7 +126,7 @@ generate_M01_data_distribution_plots <- function(pie_data,
         plot_base_path <- tools::file_path_sans_ext(plot_path)
         saved_path <- save_plot(plot_result$plot, plot_base_path, config, width = 16, height = 12)
       } else if (plot_type == "region_boxplot_composite") {
-        # 1×3 composite plot
+        # 1x3 composite plot
         plot_base_path <- tools::file_path_sans_ext(plot_path)
         saved_path <- save_plot(plot_result$plot, plot_base_path, config, width = 18, height = 6)  
       } else if (plot_type == "enhanced_pie_matrix") {
@@ -142,7 +148,10 @@ generate_M01_data_distribution_plots <- function(pie_data,
         plot = plot_result$plot,
         data = plot_result$data,
         file_path = saved_path,
-        metadata = plot_result$metadata
+        metadata = plot_result$metadata,
+        summary_table = plot_result$summary_table,
+        outlier_table = plot_result$outlier_table,
+        composition_table = plot_result$composition_table
       )
       plots_generated <- c(plots_generated, plot_type)
       

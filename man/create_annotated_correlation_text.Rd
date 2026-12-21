@@ -4,12 +4,18 @@
 \alias{create_annotated_correlation_text}
 \title{Create annotated correlation text matrix}
 \usage{
-create_annotated_correlation_text(cor_matrix, pvalue_matrix)
+create_annotated_correlation_text(
+  cor_matrix,
+  pvalue_matrix,
+  no_variation = NULL
+)
 }
 \arguments{
 \item{cor_matrix}{Matrix of correlation coefficients}
 
 \item{pvalue_matrix}{Matrix of p-values corresponding to correlations}
+
+\item{no_variation}{Text to show when a correlation cannot be computed.}
 }
 \value{
 Matrix of formatted text combining correlations and significance

@@ -4,7 +4,7 @@
 \alias{generate_region_labels}
 \title{Generate RIdeogram-compatible region labels from genome structure data}
 \usage{
-generate_region_labels(species_regions_df, species_map)
+generate_region_labels(species_regions_df, species_map, config = NULL)
 }
 \arguments{
 \item{species_regions_df}{Data frame containing genome structure data with columns:
@@ -19,6 +19,8 @@ generate_region_labels(species_regions_df, species_map)
 
 \item{species_map}{Named vector mapping species names to chromosome IDs
 for pan-species visualization (e.g., c("Species_A" = "1", "Species_B" = "2"))}
+
+\item{config}{Run configuration list, or \code{NULL} for the defaults.}
 }
 \value{
 Data frame with RIdeogram label format containing columns:

@@ -239,7 +239,7 @@ preprocess_variants <- function(config,
     # Compatibility output: write processed_genome_regions.csv for M04
     # =============================================
     
-    log_message("Generating processed_genome_regions.csv for M04 module compatibility")
+    log_message("Generating processed_genome_regions.csv (genome-region table used by downstream modules)")
     
     # Create processed data output directory if needed  
     if (has_valid_session_id) {
@@ -259,7 +259,7 @@ preprocess_variants <- function(config,
         file.copy(genome_regions_source, processed_genome_regions_path, overwrite = TRUE)
         log_message(sprintf("Successfully generated processed_genome_regions.csv: %s", processed_genome_regions_path))
       } else {
-        log_message("Warning: Could not locate genome_regions source file for M04 processing", level = "warning")
+        log_message("Warning: Could not locate genome_regions source file for processed_genome_regions.csv", level = "warning")
       }
     }, error = function(e) {
       log_message(sprintf("Error generating processed_genome_regions.csv: %s", e$message), level = "warning")

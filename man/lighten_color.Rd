@@ -7,7 +7,7 @@
 lighten_color(hex_color, amount = 0.5)
 }
 \arguments{
-\item{hex_color}{A hex color string (e.g., "#3B4992FF")}
+\item{hex_color}{A hex color string from the run style}
 
 \item{amount}{Lightening factor (0-1, where 1 is white)}
 }

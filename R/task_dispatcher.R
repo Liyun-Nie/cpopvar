@@ -43,7 +43,14 @@ dispatch_analysis_tasks <- function(parsed_config,
   
   # Initialize execution context
   execution_context <- initialize_execution_context(parsed_config, session_id, output_dir)
-  
+
+  # Plot helpers called without a config (cpop_ggsave() and friends) write a
+  # PNG next to each PDF when the run asks for PNG export.
+  old_png_option <- options(
+    cpopvar.png_export = cpop_png_settings(execution_context$metadata$config_data)
+  )
+  on.exit(options(old_png_option), add = TRUE)
+
   # Execute tasks according to execution plan
   # V3.16.3: Pass parsed_tasks to ensure standardized task structure
   execution_results <- execute_task_stages(
@@ -481,15 +488,22 @@ route_task_to_module <- function(task_config,
       ))
     }
     
-    # For visualization tasks, ensure we have loaded data
-    if (module %in% c("M01_distribution", "M02_comparative", "M03_hotspot")) {
-      # Check if we already have normalization data in context
+    # M01-M04 need processed_data in the same cache keys as a live P01-P03 run.
+    if (module %in% c("M01_distribution", "M02_comparative", "M03_hotspot", "M04_igs_hotspot")) {
+      log_message("Loading existing data for visualization tasks")
+      existing_data <- load_existing_data_for_visualization(task_config, execution_context, merged_params)
       if (is.null(execution_context$data_cache$normalization_results)) {
-        log_message("Loading existing data for visualization tasks")
-        existing_data <- load_existing_data_for_visualization(task_config, execution_context, merged_params)
-        
-        # Update execution context with loaded data
-        execution_context$data_cache$normalization_results <- existing_data
+        execution_context$data_cache$normalization_results <- existing_data[c(
+          "frequencies", "frequencies_summary", "metadata"
+        )]
+      }
+      if (is.null(execution_context$data_cache$filtering_results$data) &&
+          !is.null(existing_data$filtering_results)) {
+        execution_context$data_cache$filtering_results <- existing_data$filtering_results
+      }
+      if (is.null(execution_context$data_cache$preprocessing_results$data_ira_only) &&
+          !is.null(existing_data$preprocessing_results)) {
+        execution_context$data_cache$preprocessing_results <- existing_data$preprocessing_results
       }
     }
   }
@@ -697,65 +711,146 @@ execute_normalization_task <- function(task_config, execution_context, parameter
   return(result)
 }
 
-#' Load existing data for visualization-only mode
-#' 
+summarise_existing_frequencies <- function(existing_data) {
+  existing_data %>%
+    dplyr::group_by(species, gene, region_type) %>%
+    dplyr::summarise(
+      variant_count = sum(variant_count, na.rm = TRUE),
+      region_length = dplyr::first(region_length),
+      frequency_per_kb = sum(frequency_per_kb, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    dplyr::mutate(var_type = "all_types") %>%
+    dplyr::select(species, var_type, region_type, gene, variant_count, region_length, frequency_per_kb)
+}
+
+#' Load existing P01-P03 tables for use_existing_data mode
+#'
+#' Reads the current session `processed_data/` into the same `data_cache`
+#' keys that a live P01-P03 run would populate. Does not overwrite keys
+#' that already hold data. Does not recompute analysis.
+#'
 #' @param task_config Task configuration
 #' @param execution_context Execution context
 #' @param parameters Merged parameters
-#' @return Existing normalized data
+#' @return List with `frequencies`, `frequencies_summary`, `metadata`,
+#'   and optionally `filtering_results` / `preprocessing_results`
 load_existing_data_for_visualization <- function(task_config, execution_context, parameters) {
   
   log_message("Loading existing data for visualization-only mode")
   
-  # Get session information
   session_id <- execution_context$metadata$session_id
   data_source <- task_config$data_source %||% "filtered"
-  
-  # Try to load existing normalized data using helper function
-  existing_data <- load_existing_normalized_data(session_id, data_source)
-  
-  if (is.null(existing_data)) {
-    # Try alternative data sources or locations
-    log_message("Primary data source not found, trying alternative locations", level = "warning")
-    
-    # Check if there's cached data in execution context
-    if (!is.null(execution_context$data_cache$normalization_results)) {
-      log_message("Using normalization results from execution context cache")
-      existing_data <- execution_context$data_cache$normalization_results$frequencies
-    } else {
-      stop(sprintf("No existing normalized data found for session '%s' and data source '%s'. Please run data processing first or check session ID.", session_id, data_source))
+  cache <- execution_context$data_cache %||% list()
+  processed <- execution_context$session_paths$processed_data
+  if (is.null(processed) || !nzchar(as.character(processed)[1])) {
+    processed <- get_session_paths(session_id, create_dirs = FALSE)$processed_data
+  }
+
+  read_processed_csv <- function(path) {
+    if (is.null(path) || !file.exists(path)) {
+      return(NULL)
     }
+    readr::read_csv(path, show_col_types = FALSE)
   }
-  
-  # Validate data structure
-  required_cols <- c("species", "frequency_per_kb", "variant_count", "region_type", "gene", "region_length")
-  missing_cols <- setdiff(required_cols, names(existing_data))
-  if (length(missing_cols) > 0) {
-    stop(sprintf("Existing data is missing required columns: %s", paste(missing_cols, collapse = ", ")))
+  coerce_num <- function(df, cols) {
+    if (is.null(df) || !is.data.frame(df)) {
+      return(df)
+    }
+    for (col in intersect(cols, names(df))) {
+      if (!is.numeric(df[[col]])) {
+        df[[col]] <- suppressWarnings(as.numeric(df[[col]]))
+      }
+    }
+    df
   }
-  
-  log_message(sprintf("Successfully loaded existing data: %d rows, %d columns", nrow(existing_data), ncol(existing_data)))
-  
-  # Return in same format as normalization results
-  return(list(
-    frequencies = existing_data,
-    frequencies_summary = existing_data %>%
-      dplyr::group_by(species, gene, region_type) %>%
-      dplyr::summarise(
-        variant_count = sum(variant_count, na.rm = TRUE),
-        region_length = dplyr::first(region_length),
-        frequency_per_kb = sum(frequency_per_kb, na.rm = TRUE), 
-        .groups = "drop"
-      ) %>%
-      dplyr::mutate(var_type = "all_types") %>%
-      dplyr::select(species, var_type, region_type, gene, variant_count, region_length, frequency_per_kb),
-    metadata = list(
+
+  if (!is.null(cache$normalization_results$frequencies)) {
+    existing_data <- cache$normalization_results$frequencies
+    frequencies_summary <- cache$normalization_results$frequencies_summary
+    metadata <- cache$normalization_results$metadata %||% list(
       data_source = data_source,
       session_id = session_id,
       loaded_from_existing = TRUE,
       load_timestamp = Sys.time()
     )
+  } else {
+    existing_data <- load_existing_normalized_data(session_id, data_source)
+    if (is.null(existing_data)) {
+      log_message("Primary data source not found, trying alternative locations", level = "warning")
+      p03 <- file.path(processed, "P03_normalized", "normalized_frequencies.csv")
+      existing_data <- read_processed_csv(p03)
+    }
+    if (is.null(existing_data)) {
+      stop(sprintf(
+        "No existing normalized data found for session '%s' and data source '%s'. Please run data processing first or check session ID.",
+        session_id, data_source
+      ))
+    }
+    existing_data <- coerce_num(existing_data, c("frequency_per_kb", "variant_count", "region_length"))
+    required_cols <- c("species", "frequency_per_kb", "variant_count", "region_type", "gene", "region_length")
+    missing_cols <- setdiff(required_cols, names(existing_data))
+    if (length(missing_cols) > 0) {
+      stop(sprintf("Existing data is missing required columns: %s", paste(missing_cols, collapse = ", ")))
+    }
+    frequencies_summary <- summarise_existing_frequencies(existing_data)
+    metadata <- list(
+      data_source = data_source,
+      session_id = session_id,
+      loaded_from_existing = TRUE,
+      load_timestamp = Sys.time()
+    )
+  }
+  if (is.null(frequencies_summary) && !is.null(existing_data)) {
+    frequencies_summary <- summarise_existing_frequencies(existing_data)
+  }
+
+  filtering_results <- cache$filtering_results
+  if (is.null(filtering_results$data)) {
+    p02 <- file.path(processed, "P02_filtered", "variants_filtered.csv")
+    p02_df <- coerce_num(read_processed_csv(p02), c("position", "variant_count", "region_length"))
+    if (!is.null(p02_df)) {
+      log_message(sprintf("Loaded existing filtered variants: %d rows", nrow(p02_df)))
+      filtering_results <- list(data = p02_df)
+    }
+  }
+
+  preprocessing_results <- cache$preprocessing_results
+  if (is.null(preprocessing_results$data_ira_only)) {
+    p01_dir <- file.path(processed, "P01_preprocessed")
+    ira <- coerce_num(
+      read_processed_csv(file.path(p01_dir, "annotated_variants_ira_only.csv")),
+      c("position")
+    )
+    full <- coerce_num(
+      read_processed_csv(file.path(p01_dir, "annotated_variants_full_genome.csv")),
+      c("position")
+    )
+    if (!is.null(ira)) {
+      log_message(sprintf(
+        "Loaded existing preprocessed variants: IRA=%d rows, Full=%s rows",
+        nrow(ira), if (is.null(full)) "NA" else as.character(nrow(full))
+      ))
+      preprocessing_results <- list(
+        data = full %||% ira,
+        data_ira_only = ira,
+        data_full_genome = full
+      )
+    }
+  }
+
+  log_message(sprintf(
+    "Successfully loaded existing data: %d rows, %d columns",
+    nrow(existing_data), ncol(existing_data)
   ))
+
+  list(
+    frequencies = existing_data,
+    frequencies_summary = frequencies_summary,
+    metadata = metadata,
+    filtering_results = filtering_results,
+    preprocessing_results = preprocessing_results
+  )
 }
 
 #' Execute M01 distribution analysis task
@@ -1060,7 +1155,12 @@ execute_generate_report_task <- function(task_config, execution_context, paramet
   } else {
     log_message("Plots directory not found, skipping format conversion", level = "warning")
   }
-  
+
+  # Four-question summary figures (after conversion, so the converter does not
+  # redo their PNGs). A failure here is logged and never fails the task.
+  summary_figures <- reporting_summary_figures(session_paths, config_data,
+                                               params = parameters$summary_figure)
+
   # Collect manifests from all task results
   manifests <- collect_task_manifests(execution_context)
   
@@ -1078,8 +1178,65 @@ execute_generate_report_task <- function(task_config, execution_context, paramet
   } else {
     log_message(sprintf("[ERROR] Failed to generate final report: %s", result$error_message), level = "error")
   }
-  
+  result$summary_figures <- summary_figures
+
   return(result)
+}
+
+#' Summary figures for the reporting task
+#'
+#' Called by [execute_generate_report_task()] when the session holds results
+#' of all of M01-M05; otherwise the figure is skipped with an info message
+#' (the final report is still written). Writes to `results/plots/summary_report/`.
+#' Errors become a logged warning; the return value is then `NULL`.
+#'
+#' @param params The `summary_figure` parameters of the reporting task
+#'   (`enabled`, `highlight_loci`, `m02_single`, `m02_dual`, `max_loci`).
+#' @keywords internal
+reporting_summary_figures <- function(session_paths, config_data, params = NULL) {
+  params <- utils::modifyList(summary_figure_parameter_defaults(), as.list(params %||% list()),
+                              keep.null = TRUE)
+  if (!isTRUE(params$enabled)) {
+    log_message("Summary figures skipped: summary_figure.enabled is false")
+    return(NULL)
+  }
+  session_dir <- session_paths$base %||% dirname(session_paths$results)
+  plots_dir <- session_paths$plots
+  if (is.null(session_dir) || is.null(plots_dir) || !dir.exists(plots_dir)) {
+    return(NULL)
+  }
+  module_dirs <- c(M01 = "M01_distribution", M02 = "M02_comparative", M03 = "M03_hotspot",
+                   M04 = "M04_poigs_hotspot_engine", M05 = "M05_hotspot_ideogram")
+  absent <- names(module_dirs)[!dir.exists(file.path(plots_dir, module_dirs))]
+  if (length(absent)) {
+    log_message(sprintf(
+      "Summary figure skipped: it needs results of all of M01-M05 in this session (no results for %s).",
+      paste(absent, collapse = ", ")
+    ), level = "info")
+    return(NULL)
+  }
+  log_message("=== REPORTING: SUMMARY FIGURES ===")
+  tryCatch({
+    out <- build_summary_figures(
+      sessions = session_dir,
+      output_dir = file.path(plots_dir, "summary_report"),
+      m02_single = params$m02_single,
+      m02_dual = params$m02_dual,
+      highlight_loci = params$highlight_loci,
+      max_loci = params$max_loci,
+      config = config_data
+    )
+    info <- attr(out, "figure_info")
+    log_message(sprintf(
+      "Summary figures written: %s",
+      paste(sprintf("%s p%d (%.0f x %.0f mm page, %.0f mm of content)", info$figure, info$page,
+                    info$width_mm, info$height_mm, info$content_mm), collapse = ", ")
+    ))
+    out
+  }, error = function(e) {
+    log_message(sprintf("Summary figures not generated: %s", conditionMessage(e)), level = "warning")
+    NULL
+  })
 }
 
 #' Update execution context with task results

@@ -80,7 +80,7 @@ analysis_tasks:
     description: "Variant hotspot identification (disabled in comparative template)"
 
 visual_settings:
-  theme: "publication"
+  theme: "professional_light"
   color_scheme: "viridis"
   figure_resolution: 300
   figure_format: ["png", "pdf"]

@@ -207,7 +207,10 @@ generate_universal_single_factor_comparison <- function(plot_data,
     
     # Add scatter points with jitter for data visualization
     p <- p + 
-      ggplot2::geom_jitter(width = geom_defaults$jitter_width, alpha = alpha_scheme$point_main, size = geom_defaults$point_size) +
+      ggplot2::geom_point(
+        alpha = alpha_scheme$point_main, size = geom_defaults$point_size,
+        position = ggplot2::position_jitter(width = geom_defaults$jitter_width, seed = 1)
+      ) +
       ggplot2::scale_fill_manual(values = colors) +
       ggplot2::scale_color_manual(values = colors)
     
@@ -364,10 +367,7 @@ generate_universal_single_factor_comparison <- function(plot_data,
       statistical_results$insufficient_levels <- TRUE
     }
     
-    # Add statistical comparison annotations to plot.
-    # ggplot2 4.x cannot draw ggpubr::stat_compare_means() overall tests
-    # (method = "kruskal.test"/"anova" without comparisons); that layer
-    # produces a blank PDF. Pairwise `comparisons =` still renders.
+    plot_subtitle <- NULL
     if (!is.null(statistical_results) && length(statistical_results) > 0) {
       tryCatch({
         overall_p <- if (identical(statistical_results$pathway, "parametric")) {
@@ -377,47 +377,32 @@ generate_universal_single_factor_comparison <- function(plot_data,
         } else {
           NA_real_
         }
-
         y_max <- max(filtered_data[[freq_col]], na.rm = TRUE)
-        if (length(factor_levels) >= 2 && is.finite(overall_p)) {
+        post_rows <- m02_extract_posthoc_rows(
+          statistical_results$pairwise_tests, "plot", "overall", significance_level
+        )
+        spec <- m02_posthoc_bracket_spec(
+          post_rows, y_max = y_max, alpha = significance_level, x_levels = factor_levels
+        )
+        if (!is.null(spec$data) && nrow(spec$data) > 0L) {
           p <- p +
-            ggplot2::annotate(
-              "text",
-              x = (length(factor_levels) + 1) / 2,
-              y = y_max * 1.12,
-              label = sprintf("p = %s", format.pval(overall_p, digits = 2, eps = 1e-16)),
-              size = 3.5
+            m02_bracket_layers(
+              spec$data$xmin, spec$data$xmax, spec$data$y.position, spec$data$p.signif,
+              text_size = 3.5, linewidth = 0.6
             ) +
-            ggplot2::scale_y_continuous(
-              expand = ggplot2::expansion(mult = c(0.05, 0.28))
-            )
+            ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.10)))
         }
-
-        if (requireNamespace("ggpubr", quietly = TRUE) &&
-            length(factor_levels) > 2 &&
-            length(factor_levels) <= 6) {
-          comparison_list <- utils::combn(as.character(factor_levels), 2, simplify = FALSE)
-
-          if (length(comparison_list) <= 15) {
-            pairwise_method <- "wilcox.test"
-            if (!is.null(statistical_results$pathway) &&
-                statistical_results$pathway == "parametric") {
-              pairwise_method <- "t.test"
-            }
-
-            p <- p + ggpubr::stat_compare_means(
-              comparisons = comparison_list,
-              method = pairwise_method,
-              step.increase = 0.12,
-              label = "p.signif",
-              hide.ns = FALSE,
-              tip.length = 0.02,
-              vjust = 0.5,
-              bracket.size = 0.6,
-              size = 3.5
-            )
-          }
+        overall_label <- if (identical(statistical_results$pathway, "parametric")) {
+          "ANOVA"
+        } else {
+          "Kruskal\u2013Wallis"
         }
+        bracket_method <- if (identical(statistical_results$pathway, "parametric")) {
+          "Tukey"
+        } else {
+          "Dunn (BH)"
+        }
+        plot_subtitle <- m02_plot_subtitle(overall_p, overall_label, bracket_method, spec)
       }, error = function(e) {
         log_message(sprintf("Plot annotation failed: %s", e$message), level = "warning")
       })
@@ -425,9 +410,7 @@ generate_universal_single_factor_comparison <- function(plot_data,
     
     # Apply unified theme (Rule #12 - Unified Color System)
     # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-    theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"
-    base_size <- config$visualization_settings$theme_and_sizing$base_size %||% 14
-    theme_settings <- get_application_theme(theme_name, NULL, base_size)
+    theme_settings <- cpop_plot_theme(config)
     
     # Ensure theme_settings is not NULL - provide fallback
     if (is.null(theme_settings)) {
@@ -471,16 +454,16 @@ generate_universal_single_factor_comparison <- function(plot_data,
       theme_settings +
       ggplot2::labs(
         title = plot_title,
-        subtitle = NULL,         # Remove subtitle to avoid redundancy
-        x = NULL,                # Remove redundant x-axis label
+        subtitle = plot_subtitle,
+        x = factor_display,
         y = "Frequency per Kilobase",
         fill = factor_display,
         color = factor_display,
-        caption = NULL           # Remove caption (now in title)
+        caption = NULL
       ) +
       ggplot2::scale_x_discrete(labels = enhanced_labels) +
       ggplot2::theme(
-        axis.text.x = ggplot2::element_text(angle = 45, hjust = 1),
+        axis.text.x = m02_axis_text_x(factor_levels),
         plot.caption = ggplot2::element_text(size = geom_defaults$text_size, color = geom_defaults$text_color),
         legend.position = "bottom"
       )
@@ -619,6 +602,7 @@ generate_universal_single_factor_comparison <- function(plot_data,
       n_categories = length(factor_levels),
       category_names = factor_levels,
       total_observations = nrow(filtered_data),
+      n_species = length(unique(as.character(filtered_data$species))),
       original_observations = nrow(plot_data),
       significance_level = significance_level
     )

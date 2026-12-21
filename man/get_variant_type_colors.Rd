@@ -4,7 +4,10 @@
 \alias{get_variant_type_colors}
 \title{Get standardized color palette for variant types}
 \usage{
-get_variant_type_colors()
+get_variant_type_colors(config = NULL)
+}
+\arguments{
+\item{config}{Run configuration list, or \code{NULL} for the defaults.}
 }
 \description{
 Get standardized color palette for variant types

@@ -142,7 +142,10 @@ execution_plan_task_names <- function(execution_plan) {
 #' @param visualization_settings Optional visualization settings list copied
 #'   into the config unchanged.
 #' @param output_settings Optional output settings list copied into the config
-#'   unchanged.
+#'   unchanged. `generate_report = TRUE` also enables the `reporting` task.
+#'   Summary-figure options go in `task_options`, e.g.
+#'   `list(reporting = list(summary_figure = list(highlight_loci = "rps16")))`;
+#'   unknown keys and species-level factors are rejected during validation.
 #' @param ... Must remain empty. Unknown arguments are rejected so module
 #'   parameters cannot be flattened onto this constructor.
 #'
@@ -230,6 +233,10 @@ cpopvar_config <- function(main_data,
   }
   if (any(!requested %in% cpopvar_core_task_names())) {
     requested <- unique(c(cpopvar_core_task_names(), requested))
+  }
+  # output_settings.generate_report = TRUE requests the reporting task, as in run_analysis().
+  if (isTRUE(output_settings$generate_report) && !"reporting" %in% requested) {
+    requested <- c(requested, "reporting")
   }
 
   option_names <- names(task_options)

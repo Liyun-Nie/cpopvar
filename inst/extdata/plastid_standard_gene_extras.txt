@@ -1,0 +1,14 @@
+# Extra standard plastid gene names for Q7.
+# Primary table: inst/config/gene_function_map.csv (110 gene_id rows).
+# These extras cover synonyms and rRNA S-suffix spellings named in the
+# 2026-12-01 Q7 ruling that are not separate gene_id rows in that map.
+clpP1
+pafI
+pafII
+pbf1
+rrn16S
+rrn16s
+rrn23S
+rrn23s
+rrn4.5S
+rrn5S

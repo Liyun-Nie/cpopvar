@@ -4,7 +4,10 @@
 \alias{get_region_type_colors}
 \title{Get standardized color palette for region types}
 \usage{
-get_region_type_colors()
+get_region_type_colors(config = NULL)
+}
+\arguments{
+\item{config}{Run configuration list, or \code{NULL} for the defaults.}
 }
 \description{
 Get standardized color palette for region types

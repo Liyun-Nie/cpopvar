@@ -30,9 +30,7 @@ generate_hotspot_correlation_heatmap <- function(candidate_hotspots,
     }, error = function(e) {
       log_message(sprintf("Hotspot correlation colors not found, using defaults: %s", e$message), level = "warning")
       # Fallback colors for correlation heatmap
-      list(
-        gradient = c("#2166AC", "#FFFFBF", "#D73027")  # Blue-White-Red gradient for correlations
-      )
+      list(gradient = cpop_style(config)$div)
     })
     
     if (is.null(candidate_hotspots) || nrow(candidate_hotspots) == 0) {
@@ -107,22 +105,24 @@ generate_hotspot_correlation_heatmap <- function(candidate_hotspots,
     # Use presence/absence for correlation (convert NA to 0, others to 1)
     binary_matrix <- ifelse(is.na(species_matrix), 0, 1)
     
-    # Validate binary matrix for correlation analysis
-    if (any(apply(binary_matrix, 1, var) == 0)) {
-      log_message("Some species have no variation in core hotspot presence, adjusting matrix", level = "warning")
-      # Add small random noise to constant rows to allow correlation calculation
-      constant_rows <- apply(binary_matrix, 1, var) == 0
-      binary_matrix[constant_rows, ] <- binary_matrix[constant_rows, ] + 
-        matrix(runif(sum(constant_rows) * ncol(binary_matrix), -1e-6, 1e-6), 
-               nrow = sum(constant_rows))
+    no_variation_rows <- apply(binary_matrix, 1, function(x) {
+      v <- stats::var(x)
+      !is.finite(v) || v == 0
+    })
+    if (any(no_variation_rows)) {
+      log_message(
+        sprintf("Some species have no variation in core hotspot presence (%s); correlations set to NA",
+                paste(rownames(binary_matrix)[no_variation_rows], collapse = ", ")),
+        level = "warning"
+      )
     }
-    
-    # Calculate binary (presence/absence) correlation with robust error handling
-    # For species-species correlation, we need to transpose (correlate rows, not columns)
+
     binary_correlation <- tryCatch({
-      cor_matrix <- cor(t(binary_matrix), method = correlation_method)
-      # Clean any remaining NaN/Inf values
-      cor_matrix[is.na(cor_matrix) | is.infinite(cor_matrix)] <- 0
+      cor_matrix <- stats::cor(t(binary_matrix), method = correlation_method)
+      cor_matrix[no_variation_rows, ] <- NA_real_
+      cor_matrix[, no_variation_rows] <- NA_real_
+      diag(cor_matrix) <- 1
+      cor_matrix[is.infinite(cor_matrix)] <- NA_real_
       cor_matrix
     }, error = function(e) {
       log_message(sprintf("Binary correlation calculation failed: %s", e$message), level = "warning")
@@ -135,38 +135,39 @@ generate_hotspot_correlation_heatmap <- function(candidate_hotspots,
     
     # Calculate statistical significance for binary correlation only
     binary_pvalues <- NULL
+    binary_pvalues_adj <- NULL
     
     if (!is.null(binary_correlation)) {
       log_message("Calculating statistical significance for binary correlation (presence/absence only)")
       # Fix: Use binary_matrix directly (species as rows) to match correlation matrix dimensions
       binary_pvalues <- calculate_correlation_pvalues(binary_matrix, correlation_method)
+      binary_pvalues_adj <- adjust_p_matrix_upper(binary_pvalues, method = "BH")
     }
     
     # Create correlation heatmaps
     plots <- list()
     
     # 1. Binary presence/absence correlation heatmap
-    if (!is.null(binary_correlation) && 
-        !any(is.na(binary_correlation)) && 
-        !any(is.infinite(binary_correlation)) &&
+    if (!is.null(binary_correlation) &&
         nrow(binary_correlation) >= 2 && ncol(binary_correlation) >= 2) {
-      
-      # Create annotated correlation text with significance stars
-      binary_annotations <- create_annotated_correlation_text(binary_correlation, binary_pvalues)
+
+      binary_annotations <- create_annotated_correlation_text(
+        binary_correlation, binary_pvalues_adj, no_variation = no_variation_rows
+      )
+      gradient_colors <- palette_list_field(plot_colors, "gradient")
+      if (is.null(gradient_colors) || length(gradient_colors) < 2) {
+        log_message("Invalid plot_colors format, using fallback gradient", level = "warning")
+        gradient_colors <- cpop_style(config)$div
+      }
       
       binary_heatmap <- tryCatch({
-        # Ensure plot_colors is a list and has gradient
-        if (!is.list(plot_colors) || is.null(plot_colors[["gradient"]])) {
-          log_message("Invalid plot_colors format, using fallback gradient", level = "warning")
-          gradient_colors <- c("#2166AC", "#FFFFBF", "#D73027")
-        } else {
-          gradient_colors <- plot_colors[["gradient"]]
-        }
         
         create_standardized_pheatmap(
           data_matrix = binary_correlation,
-          title = sprintf("Species Correlation - Core Hotspot Presence/Absence\n(%s correlation, %d genes, *p<0.05, **p<0.01, ***p<0.001)", 
+          title = sprintf("Species Correlation - Core Hotspot Presence/Absence\n(%s correlation, n = %d core genes; stars: BH across species pairs, upper triangle)",
                          tools::toTitleCase(correlation_method), length(core_genes)),
+          cluster_rows = FALSE,
+          cluster_cols = FALSE,
           display_numbers = binary_annotations,
           color_palette = gradient_colors
         )
@@ -181,14 +182,14 @@ generate_hotspot_correlation_heatmap <- function(candidate_hotspots,
         ggplot2::ggplot(heatmap_df,ggplot2::aes(x = Species1, y = Species2, fill = Correlation)) +
           geom_tile() +
           geom_text(ggplot2::aes(label = Annotation), size = geom_defaults$text_size, color = geom_defaults$text_color) +
-          scale_fill_gradient2(low = plot_colors[["gradient"]][1], 
-                              mid = plot_colors[["gradient"]][2], 
-                              high = plot_colors[["gradient"]][3], 
+          scale_fill_gradient2(low = gradient_colors[[1]], 
+                              mid = if (length(gradient_colors) >= 2) gradient_colors[[2]] else "white", 
+                              high = if (length(gradient_colors) >= 3) gradient_colors[[3]] else gradient_colors[[length(gradient_colors)]], 
                               midpoint = 0, limits = c(-1, 1)) +
           # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-{ theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; get_application_theme(theme_name) } +
+cpop_plot_theme(config) +
           ggplot2::theme(axis.text.x =ggplot2::element_text(angle = 45, hjust = 1)) +
-          ggplot2::labs(title = sprintf("Species Correlation - Core Hotspot Presence/Absence\n(%s correlation, %d genes, *p<0.05, **p<0.01, ***p<0.001)", 
+          ggplot2::labs(title = sprintf("Species Correlation - Core Hotspot Presence/Absence\n(%s correlation, n = %d core genes; stars: BH across species pairs, upper triangle)",
                               tools::toTitleCase(correlation_method), length(core_genes)),
                x = "Species", y = "Species")
       })
@@ -199,7 +200,7 @@ generate_hotspot_correlation_heatmap <- function(candidate_hotspots,
     
     # REMOVED: 2. Frequency-based correlation heatmap 
     # Deleted to avoid misleading results with sparse hotspot gene data
-    # User feedback: sparse matrices → zero variance → meaningless frequency correlations
+    # User feedback: sparse matrices -> zero variance -> meaningless frequency correlations
     log_message("Frequency-based correlation analysis removed to prevent misleading results with sparse data")
     
     # REMOVED: Gene distribution heatmap (identified as valueless graphic)
@@ -210,6 +211,7 @@ generate_hotspot_correlation_heatmap <- function(candidate_hotspots,
     correlation_data <- list(
       binary_correlation = binary_correlation,
       binary_pvalues = binary_pvalues,
+      binary_pvalues_adj = binary_pvalues_adj,
       core_genes = core_genes,
       gene_species_count = gene_species_count,
       core_matrix = core_matrix,

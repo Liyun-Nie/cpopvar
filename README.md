@@ -1,249 +1,86 @@
 # cpopvar
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Installation](#installation) · [Six-species tutorial](#tutorial) · [R scripts](#r-scripts)
 
-`cpopvar` is an R package for analysing population variation in chloroplast
-genomes (plastomes). After the input tables are prepared, it can preprocess
-variants, filter them by sample-occurrence frequency, normalise counts per
-kilobase, and then analyse variant distributions, group comparisons, CDS and
-intergenic (IGS) hotspots, and plastome ideograms.
+cpopvar finds variation hotspots in chloroplast genes and intergenic spacers, tests whether they are shared across species, and maps them on reference genomes. Use the local Shiny workbench or run analyses from R.
 
-Analyses are run from R functions or an equivalent YAML configuration. There
-is no graphical interface.
+## Installation
 
-cpopvar is currently a pre-release and is not available from CRAN.
+cpopvar is not on CRAN. Install it from a downloaded package archive.
 
-## Biological questions
-
-Shared preprocessing and normalisation come first; later tasks are enabled by
-question. You do not need to turn every module on in a single run. Results
-from one run can narrow the inputs, groups, or candidate loci of the next.
-Enabling any of M01–M05 also runs P01–P03.
-
-- **Shared processing.** P01 annotates variants and compiles region
-  information. P02 filters variants by a sample-occurrence frequency
-  threshold. P03 normalises counts per kilobase under unified region types,
-  variant types, and lengths.
-- **Where does variation occur, and is it uneven?** Enable
-  `M01_distribution`.
-- **Which biological groups differ?** Enable `M02_comparative`.
-- **Which CDS genes or intergenic (IGS) intervals are high-variation
-  candidates?** Enable `M03_hotspot` and/or `M04_igs_hotspot`.
-- **Where do those candidates fall on the plastome map?** Enable
-  `M05_hotspot_ideogram` in the same run as `M03_hotspot` and
-  `M04_igs_hotspot`.
-
-## Usage
-
-1. Prepare the CSV/TSV input tables (see Input data below).
-2. Choose the M01–M05 tasks that match the questions you want to ask.
-3. Build a configuration in memory with `cpopvar_config()`, or write an
-   equivalent YAML file.
-4. Check the configuration with `validate_cpopvar_config()` and, if it
-   passes, call `run_analysis()`.
-5. Inspect the session directory returned by the run. Adjust the inputs or
-   tasks and rerun if needed.
-
-## Pre-release installation
-
-cpopvar is currently a pre-release and is not available from CRAN. Install it
-from a local source archive. In the commands below, replace `VERSION` with
-the version string in the archive file name.
-
-**Recommended for a clean R library.** Install `remotes`, then install the
-archive so that hard dependencies declared in DESCRIPTION (`Depends`,
-`Imports`, and `LinkingTo`) are resolved from your configured repositories:
+1. **Install R.** Use [R](https://cran.r-project.org/) 4.1.0 or later. RStudio is optional.
+2. **Download the package.** Open [GitHub Releases](https://github.com/Liyun-Nie/cpopvar/releases), choose the latest release, and download `cpopvar_<version>.tar.gz` from **Assets**. Do not select the automatically generated **Source code** archive or unpack the package.
+3. **Install locally.** In a fresh R session with internet access, run the block below. Select the downloaded archive when prompted. Allow R to create a personal library if asked.
 
 ```r
-install.packages("remotes")
-remotes::install_local("cpopvar_VERSION.tar.gz", dependencies = NA, upgrade = "never")
+options(repos = c(CRAN = "https://cloud.r-project.org"))
+pkgs <- c("remotes", "shiny", "bslib", "callr")
+needed <- setdiff(pkgs, rownames(installed.packages()))
+if (length(needed)) install.packages(needed, dependencies = NA)
+remotes::install_local(file.choose(), dependencies = NA, upgrade = "never")
+```
+
+4. **Verify the installation.** Restart R and check that the printed version matches the release you downloaded.
+
+```r
 library(cpopvar)
+packageVersion("cpopvar")
+stopifnot(is.function(cpopvar::run_cpopvar_app))
 ```
 
-`dependencies = NA` installs those hard dependencies. It does not install
-packages listed under `Suggests`. `upgrade = "never"` leaves already-installed
-packages in place.
+If installation fails, check the first error. For download failures, try another [CRAN mirror](https://cran.r-project.org/mirrors.html). On Windows, install matching [Rtools](https://cran.r-project.org/bin/windows/Rtools/) if a dependency needs compilation.
 
-**Base-R fallback.** Use this path only when the required dependencies are
-already installed:
+## Tutorial
+
+### Open the six-species example
+
+1. **Choose a folder.** Use `setwd()` to select where `cpopvar-demo` should be created. For your first run, choose a folder without an existing `cpopvar-demo`.
+2. **Start the workbench.** Run the block below and keep R open.
 
 ```r
-install.packages("cpopvar_VERSION.tar.gz", repos = NULL, type = "source")
-library(cpopvar)
+project <- file.path(getwd(), "cpopvar-demo")
+paths <- cpopvar::cpopvar_example_data(dest = file.path(project, "inputs"))
+stopifnot(length(paths) == 6L, all(file.exists(unlist(paths))))
+print(paths[setdiff(names(paths), "gene_function_mapping")])
+cpopvar::run_cpopvar_app(output_dir = project, open_tab = "input")
 ```
 
-`repos = NULL` does not resolve or install missing dependencies from CRAN.
-On a clean machine this command can fail if those packages are not already
-present.
+3. **Add the inputs.** In **Input & QC**, paste the five printed paths into the matching fields. Leave `gene_function_mapping` blank. If the main table columns are not recognised, use this mapping:
 
-## Environment and dependencies
+| Field | sample_id | species | position | var_type | ref_allele | alt_allele | region_type | functional_annotation | gene |
+|---|---|---|---|---|---|---|---|---|---|
+| Column | sample_id | V2 | V3 | V4 | V5 | V6 | V8 | V12 | V14 |
 
-- R 4.1.0 or later is required (`Depends: R (>= 4.1.0)`).
-- Core R packages are listed under `Imports` in DESCRIPTION. The recommended
-  `remotes::install_local(..., dependencies = NA)` call installs or resolves
-  those hard dependencies. cpopvar itself does not install packages at
-  runtime.
-- Snippy is an external upstream tool for preparing `main_data`. cpopvar
-  neither installs nor invokes it.
-- On Windows, Rtools is needed only if R must compile a dependency from
-  source. It is not required for every installation.
-- Packages in `Suggests` are feature-specific and are not installed by
-  `dependencies = NA`. Install a missing optional package only for the
-  feature you want to use.
+4. **Run QC.** Expect **97,234 records from 3,497 samples**, no errors, one warning about an *ndhH* annotation, and two notes.
 
-## Quick start
+### Run the analyses
 
-The package includes a small synthetic example that walks through one
-analysis. The code below reads the bundled files, builds a configuration, and
-runs CDS hotspot analysis (`M03_hotspot`) after the configuration validates:
+1. **Run preprocessing.** From **Home**, keep all six species and use the defaults. Expect **1,581 sites**.
+2. **Run M01–M04 in order.** Use the defaults and reuse the same preprocessing job. Wait for each job to finish. Expect **23 candidate genes (5 core shared)** in M03 and **37 candidate spacers (9 core shared)** in M04.
+3. **Run M05, then Report.** Select the finished M03 job for the default CDS hotspot map. In Report, select one finished job per module to generate the summary figure, legend and panel source table.
+4. **Find your files.** Use **Recent results** to view or download results. Job folders are under `cpopvar-demo/app_data/sessions/`.
+
+### Is the job still running?
+
+- **Working:** Check for new lines in `app_data/sessions/<session>/logs/` inside the project, or updates on the progress card. The moving coloured line at the top indicates a busy interface, not proof that the job is making progress.
+- **Possibly stalled:** If the card and log stay unchanged for a long time, check `app_data/<session>_callr.err` for errors. Use **Cancel** on the progress card if you need to stop the job.
+
+## R scripts
+
+1. **When to use R.** Try a script if the interface is slow or you need batch runs. Variant tables over about 200,000 rows have not been tested; running without the interface does not guarantee better performance.
+2. **Get the YAML.** Download it from the job result page, or find `results/config_used.yml` in the job folder. On another computer, update input paths in the YAML first.
+3. **Run it.** Use the same working directory as in the tutorial. Replace the job folder in `cfg` with your own. The new `session_id` keeps the original job unchanged.
 
 ```r
-example_dir <- system.file("extdata", "synthetic", package = "cpopvar")
-bundled <- yaml::read_yaml(file.path(example_dir, "config.yml"))
-bundled$input_files <- lapply(
-  bundled$input_files,
-  function(path) file.path(example_dir, path)
-)
-
-cfg <- cpopvar::cpopvar_config(
-  main_data = bundled$input_files$main_data,
-  annotations = bundled$input_files$annotations,
-  genome_regions = bundled$input_files$genome_regions,
-  group_info = bundled$input_files$group_info,
-  species_order = bundled$input_files$species_order,
-  gene_function_mapping = bundled$input_files$gene_function_mapping,
-  tasks = "M03_hotspot",
-  task_options = list(M03_hotspot = bundled$analysis_tasks$M03_hotspot$parameters),
-  visualization_settings = bundled$visualization_settings,
-  output_settings = bundled$output_settings
-)
-stopifnot(cpopvar::validate_cpopvar_config(cfg)$valid)
-
-result_dir <- cpopvar::run_analysis(
-  cfg,
-  output_dir = file.path(tempdir(), "cpopvar-example")
-)
+project <- file.path(getwd(), "cpopvar-demo")
+new_id <- paste0("rerun_", format(Sys.time(), "%Y%m%d_%H%M%S"))
+cfg <- "./cpopvar-demo/app_data/sessions/ui_M01_20261221_150338/results/config_used.yml"
+cpopvar::ui_start_run(cfg, output_dir = project, session_id = new_id)
 ```
 
-`result_dir` is the session directory written for this run, under
-`output_dir` at `app_data/sessions/<session_id>/`. Open that directory to
-inspect input copies, processed tables, figures, and logs.
-
-You can also pass a YAML configuration path to `run_analysis()` as `config`
-or `config_file`. Relative paths in that YAML must be converted to absolute
-paths, or the call must be made from the directory that contains the YAML
-file.
-
-## Input data
-
-cpopvar currently starts from prepared CSV/TSV tables. It does not read
-assembled FASTA or GenBank files directly.
-
-External column names for the core tables can be mapped to internal names in
-YAML `column_mappings` (or the corresponding arguments of
-`cpopvar_config()`). Auxiliary grouping and ordering files keep the column
-names given in the configuration; later tasks use those columns as they are.
-
-Bundled examples live under
-[`inst/extdata/synthetic/`](inst/extdata/synthetic/config.yml).
-
-### Tables to prepare
-
-- **`main_data` (required).** One row per sample-level variant. A single
-  sample usually contributes many rows. Recommended column names:
-
-  `sample_id`, `species`, `position`, `var_type`, `gene`, `region_type`,
-  `ref_allele`, `alt_allele`
-
-  Other headers can be mapped in the configuration. Example:
-  [`inst/extdata/synthetic/main_data.csv`](inst/extdata/synthetic/main_data.csv).
-
-- **`annotations` (needed for the full P01–P03 workflow).** The current
-  input is CSV/TSV, not a `.gb` file. Expected fields are `Species`, `Type`,
-  `Gene`, `Minimum`, `Maximum`, `Length`, and `Intervals`. If a Geneious
-  export uses `Sequence Name` / `# Intervals`, rename those headers first.
-  Example:
-  [`inst/extdata/synthetic/annotations.csv`](inst/extdata/synthetic/annotations.csv).
-
-- **`genome_regions` (needed for the full P01–P03 workflow).**
-  One row per species, with start and end coordinates for the LSC, inverted
-  repeat (IR), and SSC:
-
-  `species`, `lsc_start`, `lsc_end`, `ir_start`, `ir_end`, `ssc_start`,
-  `ssc_end`
-
-  Include `total_length` when the genome length is available. Genomes that
-  lack inverted repeats can be marked as `IR_lacking_genome` in
-  `special_handling`. Example:
-  [`inst/extdata/synthetic/genome_regions.csv`](inst/extdata/synthetic/genome_regions.csv).
-
-- **Optional auxiliary tables.** Match the bundled examples rather than
-  assuming a universal schema:
-  - [`group_info.csv`](inst/extdata/synthetic/group_info.csv) — species-level
-    grouping labels used by `M02_comparative`.
-  - [`species_order.csv`](inst/extdata/synthetic/species_order.csv) — display
-    order and optional plot labels.
-  - [`gene_function_map.csv`](inst/extdata/synthetic/gene_function_map.csv) —
-    gene-to-function lookup used by hotspot enrichment views.
-
-YAML example:
-[`inst/extdata/synthetic/config.yml`](inst/extdata/synthetic/config.yml).
-
-### Preparing `main_data`
-
-These steps are done outside cpopvar. The package does not read FASTA or
-GenBank files and does not call Snippy.
-
-For each species, prepare assembled plastome FASTA files for all samples and
-one detailed annotated GenBank reference (usually from a selected sample).
-Remove one inverted-repeat (IR) copy from both the assemblies and that
-reference so the same variant is not counted twice and coordinates stay
-aligned.
-
-Then run Snippy for each assembly against that species reference, for
-example:
-
-```bash
-snippy --outdir SAMPLE --ctgs SAMPLE.single_IR.fasta --ref SPECIES_REFERENCE.gb --cpus 1
-```
-
-Prepend species and sample identifiers to each sample’s `snps.tab`,
-concatenate tables within species, merge the species tables, and map columns
-to the `main_data` schema above. Concatenated Snippy intermediates are not
-themselves a valid input; supply the mapped table.
-
-## Outputs
-
-`run_analysis()` writes results to a session directory:
-
-`<output_dir>/app_data/sessions/<session_id>/`
-
-Exact files depend on the tasks enabled for that run. A typical layout is
-shown below.
-
-- `raw/` — copies of the configured input tables (`annotations` under
-  `raw/annotations/`).
-- `results/processed_data/P01_preprocessed/` — annotated variant tables
-  (whole-genome and single-IR-copy tables) and `region_info_complete.csv`.
-- `results/processed_data/P02_filtered/` — `variants_filtered.csv` (variants
-  after the sample-occurrence frequency filter).
-- `results/processed_data/P03_normalized/` — `normalized_frequencies.csv` and
-  `normalized_frequencies_summary.csv`.
-- `results/plots/` — tables and figures from enabled M01–M05 tasks. These may
-  include M01 distribution summaries and plots, M02 comparative summaries and
-  figures, M03 CDS hotspot candidates, M04 IGS hotspot candidates, and the
-  M05 ideogram plus marker/heatmap tables.
-- `results/run_summary.rds` — summary of executed tasks. When reporting is
-  enabled, `results/Final_Analysis_Report.md` is also written. The
-  configuration actually used for the run is saved as
-  `results/config_used.yml`.
-- `logs/` — session logs.
-
-## Citation
-
-Use `citation("cpopvar")` after installation. Article metadata will be added
-when a DOI is available.
+4. **Keep preprocessing.** For M01–M05, keep the preprocessing job used by that YAML in the same project; you do not need to rerun it.
+5. **Find the output.** Open `cpopvar-demo/app_data/sessions/<new_id>/results/`.
 
 ## License
 
-MIT © 2026 Liyun Nie. See `LICENSE` and `LICENSE.md`.
+[MIT](LICENSE.md) © 2026 Liyun Nie.

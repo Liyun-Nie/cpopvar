@@ -94,10 +94,10 @@ parse_variant_type_from_v12 <- function(sample_annotations) {
 #' as the primary criterion for determining polymorphism.
 #' 
 #' Classification logic:
-#' - Case 1: Allelic monomorphic → Directly assigned to variant_class
-#' - Case 2: Allelic polymorphic but functionally monomorphic → Assigned to variant_class
-#' - Case 3: Both polymorphic, MVF > threshold → Assigned to majority type
-#' - Case 4: Both polymorphic, 0.5 ≤ MVF ≤ threshold → Assigned to "mixed"
+#' - Case 1: Allelic monomorphic -> Directly assigned to variant_class
+#' - Case 2: Allelic polymorphic but functionally monomorphic -> Assigned to variant_class
+#' - Case 3: Both polymorphic, MVF > threshold -> Assigned to majority type
+#' - Case 4: Both polymorphic, 0.5 <= MVF <= threshold -> Assigned to "mixed"
 #' 
 #' @keywords internal
 classify_snp_sites_majority_rule <- function(parsed_annotations, majority_threshold) {
@@ -230,10 +230,7 @@ calculate_sn_ratio <- function(site_classification, pseudocount, min_sites_per_g
   species_stats <- species_stats %>%
     dplyr::mutate(
       total_sites = synonymous + nonsynonymous + mixed,
-      # S/N Ratio (FIXED: aligned with gene-level, only denominator uses pseudocount)
-      # This ensures: synonymous=2, nonsynonymous=0 → sn_ratio = 2/1 = 2
       sn_ratio = synonymous / (nonsynonymous + pseudocount),
-      # Percentages (excluding mixed sites)
       synonymous_pct = dplyr::if_else(
         (synonymous + nonsynonymous) > 0,
         synonymous / (synonymous + nonsynonymous) * 100,
@@ -245,33 +242,6 @@ calculate_sn_ratio <- function(site_classification, pseudocount, min_sites_per_g
         NA_real_
       )
     )
-  
-  # Add statistical test for species-level data
-  if (nrow(species_stats) > 0) {
-    species_stats <- species_stats %>%
-      dplyr::rowwise() %>%
-      dplyr::mutate(
-        p_value = dplyr::if_else(
-          (synonymous + nonsynonymous) > 0,
-          stats::binom.test(synonymous, synonymous + nonsynonymous, p = 0.5)$p.value,
-          NA_real_
-        ),
-        selection_pressure = dplyr::case_when(
-          is.na(p_value) ~ "Insufficient Data",
-          p_value < 0.05 & sn_ratio > 1 ~ "Purifying Selection",
-          p_value < 0.05 & sn_ratio < 1 ~ "Positive Selection",
-          TRUE ~ "Neutral"
-        ),
-        significance = dplyr::case_when(
-          is.na(p_value) ~ "",
-          p_value < 0.001 ~ "***",
-          p_value < 0.01  ~ "**",
-          p_value < 0.05  ~ "*",
-          TRUE ~ ""
-        )
-      ) %>%
-      dplyr::ungroup()
-  }
   
   # Gene-level statistics
   if ("gene" %in% colnames(site_classification)) {
@@ -303,9 +273,6 @@ calculate_sn_ratio <- function(site_classification, pseudocount, min_sites_per_g
     gene_stats <- gene_stats %>%
       dplyr::mutate(
         total_sites = synonymous + nonsynonymous + mixed,
-        # FIXED: Gene-level sn_ratio should NOT use pseudocount for both numerator and denominator
-        # Use pseudocount ONLY for denominator to avoid division by zero
-        # This ensures: synonymous=1, nonsynonymous=0 → sn_ratio = 1/1 = 1 (not 2/1 = 2)
         sn_ratio = synonymous / (nonsynonymous + pseudocount)
       ) %>%
       dplyr::filter(total_sites >= min_sites_per_gene)
@@ -356,7 +323,8 @@ calculate_igs_snp_indel_ratio <- function(filtered_data_file, pseudocount) {
       snp_indel_ratio = (snp + pseudocount) / (INDEL + pseudocount),
       total_sites = snp + INDEL,
       snp_pct = snp / total_sites * 100,
-      indel_pct = INDEL / total_sites * 100
+      indel_pct = INDEL / total_sites * 100,
+      count_unit = "distinct sites"
     )
   
   return(species_stats)
@@ -460,6 +428,7 @@ calculate_indel_length_stats <- function(indel_data, min_indel_length) {
       n_insertions = sum(indel_type == "insertion"),
       n_deletions = sum(indel_type == "deletion"),
       insertion_ratio = n_insertions / (n_insertions + n_deletions),
+      count_unit = "sample records",
       .groups = "drop"
     )
   
@@ -479,6 +448,7 @@ calculate_indel_length_stats <- function(indel_data, min_indel_length) {
         n_insertions = sum(indel_type == "insertion"),
         n_deletions = sum(indel_type == "deletion"),
         insertion_ratio = n_insertions / (n_insertions + n_deletions),
+        count_unit = "sample records",
         .groups = "drop"
       )
   } else {
@@ -535,7 +505,8 @@ identify_shared_indel_sequences <- function(indel_data, min_species) {
       .groups = "drop"
     ) %>%
     dplyr::filter(n_species >= min_species) %>%
-    dplyr::arrange(dplyr::desc(n_species), dplyr::desc(n_samples))
+    dplyr::arrange(dplyr::desc(n_species), dplyr::desc(n_samples)) %>%
+    dplyr::mutate(count_unit = "sequences")
   
   return(shared_sequences)
 }
@@ -748,28 +719,6 @@ calculate_sn_ratio_by_genome_region <- function(
       mixed_pct = mixed / total_sites * 100
     )
   
-  # Add binomial test for each (species, genome_region) combination
-  # Test if observed S/N ratio deviates from neutral expectation (0.5)
-  region_stats <- region_stats %>%
-    dplyr::rowwise() %>%
-    dplyr::mutate(
-      binom_test_p = {
-        if (synonymous + nonsynonymous > 0) {
-          binom.test(synonymous, synonymous + nonsynonymous, p = 0.5, alternative = "two.sided")$p.value
-        } else {
-          NA_real_
-        }
-      },
-      significance = dplyr::case_when(
-        is.na(binom_test_p) ~ "",
-        binom_test_p < 0.001 ~ "***",
-        binom_test_p < 0.01 ~ "**",
-        binom_test_p < 0.05 ~ "*",
-        TRUE ~ "ns"
-      )
-    ) %>%
-    dplyr::ungroup()
-  
   # Return both aggregated stats and detailed site classification
   return(list(
     region_stats = region_stats,
@@ -823,7 +772,8 @@ calculate_snp_indel_ratio_by_genome_region <- function(
       total_sites = snp + INDEL,
       snp_indel_ratio = (snp + pseudocount) / (INDEL + pseudocount),
       snp_pct = snp / total_sites * 100,
-      indel_pct = INDEL / total_sites * 100
+      indel_pct = INDEL / total_sites * 100,
+      count_unit = "distinct sites"
     )
   
   return(region_stats)

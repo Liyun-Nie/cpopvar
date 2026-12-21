@@ -35,6 +35,9 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
     
     # Get structured color palette from configuration
     plot_colors <- get_color_palette(config, "global_pca")
+    pca_scree_bar <- palette_field_or(plot_colors, "scree_bar", cpop_style(config)$accent)
+    pca_scree_line <- palette_field_or(plot_colors, "scree_line", cpop_style(config)$observe)
+    pca_loadings <- palette_field_or(plot_colors, "loadings_points", cpop_style(config)$accent)
     
     # Try to use global heatmap data first, fallback to creating matrix from normalized_data
     heatmap_matrix <- NULL
@@ -293,9 +296,7 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
         ggplot2::labs(title = title, x = x_label, y = y_label, color = "Group") +
         ggplot2::scale_color_manual(values = colors) +
         # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-        { theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; 
-          base_size <- config$visualization_settings$theme_and_sizing$base_size %||% 14;
-          get_application_theme(theme_name, NULL, base_size) }
+        cpop_plot_theme(config)
       
       # Add text labels if ggrepel is available
       if (requireNamespace("ggrepel", quietly = TRUE)) {
@@ -326,7 +327,7 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
       }
     }
     
-    # Define PC combinations for 1×3 layout
+    # Define PC combinations for 1x3 layout
     pc_combinations <- list(
       list(x = "PC1", y = "PC2", label = "PC1 vs PC2"),
       list(x = "PC1", y = "PC3", label = "PC1 vs PC3"),
@@ -406,9 +407,9 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
     
     scree_plot <-ggplot2::ggplot(scree_data[1:min(10, nrow(scree_data)), ], 
                                 ggplot2::aes(x = component, y = variance)) +
-      geom_col(fill = plot_colors[["scree_bar"]], alpha = geom_defaults$density_alpha) +
-      geom_line(ggplot2::aes(y = cumulative), color = plot_colors[["scree_line"]], size = geom_defaults$line_size) +
-      geom_point(ggplot2::aes(y = cumulative), color = plot_colors[["scree_line"]], size = geom_defaults$point_size) +
+      geom_col(fill = pca_scree_bar, alpha = geom_defaults$density_alpha) +
+      geom_line(ggplot2::aes(y = cumulative), color = pca_scree_line, size = geom_defaults$line_size) +
+      geom_point(ggplot2::aes(y = cumulative), color = pca_scree_line, size = geom_defaults$point_size) +
       scale_x_continuous(breaks = 1:min(10, nrow(scree_data))) +
       scale_y_continuous(
         name = "Proportion of Variance",
@@ -421,12 +422,10 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
         x = "Principal Component"
       ) +
       # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-      { theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; 
-        base_size <- config$visualization_settings$theme_and_sizing$base_size %||% 14;
-        get_application_theme(theme_name, NULL, base_size) } +
+      cpop_plot_theme(config) +
       ggplot2::theme(
-        axis.title.y.right =ggplot2::element_text(color = plot_colors[["scree_line"]]),
-        axis.text.y.right =ggplot2::element_text(color = plot_colors[["scree_line"]])
+        axis.title.y.right =ggplot2::element_text(color = pca_scree_line),
+        axis.text.y.right =ggplot2::element_text(color = pca_scree_line)
       )
     
     # Create comprehensive loadings plots for PC1/PC2, PC1/PC3, PC2/PC3
@@ -449,15 +448,21 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
     
     # Function to create loadings plot
     create_loadings_plot <- function(data, x_var, y_var, contrib_var, title, x_label, y_label) {
-      p <- ggplot2::ggplot(data, ggplot2::aes(x = .data[[x_var]], y = .data[[y_var]], size = .data[[contrib_var]])) +
-        geom_point(alpha = geom_defaults$point_alpha, color = plot_colors[["loadings_points"]]) +
+      pt_cols <- cpop_style(config)$seq(point = TRUE)
+      p <- ggplot2::ggplot(data, ggplot2::aes(
+        x = .data[[x_var]], y = .data[[y_var]],
+        size = .data[[contrib_var]], colour = .data[[contrib_var]]
+      )) +
+        geom_point(alpha = geom_defaults$point_alpha) +
         geom_hline(yintercept = 0, linetype = geom_defaults$line_ref_linetype, alpha = geom_defaults$line_ref_alpha) +
         geom_vline(xintercept = 0, linetype = geom_defaults$line_ref_linetype, alpha = geom_defaults$line_ref_alpha) +
-        ggplot2::labs(title = title, x = x_label, y = y_label, size = "Contribution") +
-        # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-        { theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; 
-          base_size <- config$visualization_settings$theme_and_sizing$base_size %||% 14;
-          get_application_theme(theme_name, NULL, base_size) }
+        ggplot2::scale_colour_gradient(
+          low = pt_cols[[1]], high = pt_cols[[2]], guide = "legend"
+        ) +
+        ggplot2::labs(title = title, x = x_label, y = y_label,
+                      size = "Contribution", colour = "Contribution") +
+        ggplot2::guides(colour = ggplot2::guide_legend(), size = ggplot2::guide_legend()) +
+        cpop_plot_theme(config)
       
       # Add text labels if ggrepel is available
       if (requireNamespace("ggrepel", quietly = TRUE)) {
@@ -488,7 +493,7 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
       "PC2 vs PC3 Loadings", "PC2 Loading", "PC3 Loading"
     )
     
-    # Create group-specific 1×3 composite plots with confidence ellipses dynamically
+    # Create group-specific 1x3 composite plots with confidence ellipses dynamically
     composite_plots <- list()
     
     if (requireNamespace("gridExtra", quietly = TRUE)) {
@@ -522,8 +527,7 @@ generate_global_pca_plot <- function(global_heatmap_result = NULL,
       # Loadings composite plot: PC1vsPC2, PC1vsPC3, PC2vsPC3
       composite_plots[["combined_loadings"]] <- gridExtra::arrangeGrob(
         loadings_plot_12, loadings_plot_13, loadings_plot_23,
-        nrow = 1, ncol = 3,
-        top = "Gene Loadings Analysis: PC Component Contributions"
+        nrow = 1, ncol = 3
       )
       
       # Scree plot (individual)

@@ -4,7 +4,10 @@
 \alias{get_visual_standards}
 \title{Get Internal Visual Standards for All Plotting Systems}
 \usage{
-get_visual_standards()
+get_visual_standards(config = NULL)
+}
+\arguments{
+\item{config}{Run configuration list, or NULL for the defaults.}
 }
 \value{
 A nested list of default aesthetic values.

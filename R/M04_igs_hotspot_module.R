@@ -40,7 +40,7 @@
 #' @details
 #' The M04 module implements a focused IGS analysis pipeline:
 #' 1. **Strict IGS filtering**: Applies data_scoping to retain only region_type == "IGS"
-#' 2. **Data reshaping**: Transforms data into species × IGS_region frequency matrix
+#' 2. **Data reshaping**: Transforms data into species x IGS_region frequency matrix
 #' 3. **Heatmap generation**: Calls generate_global_frequency_heatmap with IGS-specific title
 #' 4. **Quality logging**: Records analysis statistics and file locations
 #' 

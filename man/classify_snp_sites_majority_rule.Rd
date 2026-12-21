@@ -23,10 +23,10 @@ as the primary criterion for determining polymorphism.
 
 Classification logic:
 \itemize{
-\item Case 1: Allelic monomorphic → Directly assigned to variant_class
-\item Case 2: Allelic polymorphic but functionally monomorphic → Assigned to variant_class
-\item Case 3: Both polymorphic, MVF > threshold → Assigned to majority type
-\item Case 4: Both polymorphic, 0.5 ≤ MVF ≤ threshold → Assigned to "mixed"
+\item Case 1: Allelic monomorphic -> Directly assigned to variant_class
+\item Case 2: Allelic polymorphic but functionally monomorphic -> Assigned to variant_class
+\item Case 3: Both polymorphic, MVF > threshold -> Assigned to majority type
+\item Case 4: Both polymorphic, 0.5 <= MVF <= threshold -> Assigned to "mixed"
 }
 }
 \keyword{internal}

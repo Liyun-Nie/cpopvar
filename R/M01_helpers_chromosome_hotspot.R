@@ -5,17 +5,57 @@
 # This file contains helper functions for M01-2: Structural & Relational Analysis
 # Chromosome hotspot map visualization helpers
 
-#' Extract CDS Hotspot Coordinates
-#' 
-#' @description Extracts CDS hotspot coordinates from M03 output and region_info_complete.csv
-#' @param m03_hotspots_path Path to M03_core_shared_hotspots.csv
-#' @param region_info_path Path to region_info_complete.csv
-#' @param session_id Session identifier
-#' @return Data frame with CDS hotspot coordinates
+#' Empty CDS hotspot coordinate table
+#'
+#' @description Zero-row data frame with the columns of the CDS hotspot
+#'   coordinate table.
+#' @return Data frame with CDS hotspot coordinate columns and no rows
 #' @keywords internal
+empty_cds_hotspot_coords <- function() {
+  data.frame(
+    species = character(),
+    gene = character(),
+    num_species = integer(),
+    mean_frequency = numeric(),
+    max_frequency = numeric(),
+    position = numeric(),
+    region_start = numeric(),
+    region_end = numeric(),
+    genome_region = character(),
+    region_type = character(),
+    hotspot_type = character(),
+    marker_shape = character(),
+    stringsAsFactors = FALSE
+  )
+}
+
+empty_poigs_hotspot_coords <- function() {
+  data.frame(
+    species = character(),
+    region_name = character(),
+    poiGS_ID = character(),
+    num_species = integer(),
+    mean_frequency = numeric(),
+    max_frequency = numeric(),
+    genome_region = character(),
+    position = numeric(),
+    region_start = numeric(),
+    region_end = numeric(),
+    region_type = character(),
+    hotspot_type = character(),
+    marker_shape = character(),
+    stringsAsFactors = FALSE
+  )
+}
+
 extract_cds_hotspot_coordinates <- function(m03_hotspots_path, region_info_path, session_id) {
   
   log_message("=== EXTRACTING CDS HOTSPOT COORDINATES ===")
+  
+  if (is.null(m03_hotspots_path) || !nzchar(as.character(m03_hotspots_path)[[1]])) {
+    log_message("Skipping CDS hotspot extraction (source not requested)")
+    return(empty_cds_hotspot_coords())
+  }
   
   # Load M03 hotspots
   if (!file.exists(m03_hotspots_path)) {
@@ -101,8 +141,30 @@ extract_cds_hotspot_coordinates <- function(m03_hotspots_path, region_info_path,
 }
 
 
+#' Orientation-free gene-pair key for IGS / poiGS names
+#'
+#' Strips an `IGS_` or `poiGS_` prefix and sorts the first two flanking genes
+#' with the same rule as `identify_positional_orthologs()`, so that
+#' `IGS_rps11-rpl36` and `poiGS_rpl36-rps11` give the same key. Names that do
+#' not split into two genes are returned without the prefix, unchanged.
+#' @param x Character vector of region or poiGS names.
+#' @return Character vector of keys.
+#' @noRd
+poigs_canonical_pair <- function(x) {
+  pair <- sub("^(IGS|poiGS)_", "", as.character(x))
+  parts <- strsplit(pair, "-", fixed = TRUE)
+  vapply(seq_along(parts), function(i) {
+    p <- parts[[i]]
+    if (length(p) < 2 || is.na(p[1]) || is.na(p[2]) || !nzchar(p[1]) || !nzchar(p[2])) {
+      return(pair[[i]])
+    }
+    if (p[1] <= p[2]) paste(p[1], p[2], sep = "-") else paste(p[2], p[1], sep = "-")
+  }, character(1))
+}
+
+
 #' Extract poiGS Hotspot Coordinates
-#' 
+#'
 #' @description Extracts poiGS hotspot coordinates from M04 output and region_info_complete.csv
 #' @param m04_hotspots_path Path to M04_core_shared_poigs_hotspots.csv
 #' @param region_info_path Path to region_info_complete.csv
@@ -112,6 +174,11 @@ extract_cds_hotspot_coordinates <- function(m03_hotspots_path, region_info_path,
 extract_poigs_hotspot_coordinates <- function(m04_hotspots_path, region_info_path, session_id) {
   
   log_message("=== EXTRACTING POIGS HOTSPOT COORDINATES ===")
+  
+  if (is.null(m04_hotspots_path) || !nzchar(as.character(m04_hotspots_path)[[1]])) {
+    log_message("Skipping poiGS hotspot extraction (source not requested)")
+    return(empty_poigs_hotspot_coords())
+  }
   
   # Load M04 hotspots
   if (!file.exists(m04_hotspots_path)) {
@@ -141,20 +208,27 @@ extract_poigs_hotspot_coordinates <- function(m04_hotspots_path, region_info_pat
     dplyr::mutate(
       # Clean species names (remove whitespace)
       species = trimws(species),
-      # Extract Region_Name from poiGS_ID (remove "poiGS_" prefix)
-      # poiGS_ID format: "poiGS_gene1-gene2" → Region_Name: "IGS_gene1-gene2"
-      Region_Name = paste0("IGS_", sub("^poiGS_", "", poiGS_ID))
+      # Display label keeps the M04 poiGS identifier ("poiGS_gene1-gene2" -> "IGS_gene1-gene2")
+      Region_Name = paste0("IGS_", sub("^poiGS_", "", poiGS_ID)),
+      # Orientation-free key: M04 sorts the flanking genes, while region_info
+      # keeps each species' annotation order (e.g. IGS_rps11-rpl36 vs poiGS_rpl36-rps11)
+      poigs_key = poigs_canonical_pair(poiGS_ID)
     )
-  
-  log_message(sprintf("Expanded to species-level: %d records across %d species", 
-                     nrow(m04_expanded), 
+
+  log_message(sprintf("Expanded to species-level: %d records across %d species",
+                     nrow(m04_expanded),
                      length(unique(m04_expanded$species))))
-  
-  # Join M04 hotspots with region_info to get coordinates
+
+  # Join M04 hotspots with region_info on species + orientation-free gene pair
+  igs_region_info <- region_info %>%
+    dplyr::filter(region_type == "IGS") %>%
+    dplyr::mutate(poigs_key = poigs_canonical_pair(region_name)) %>%
+    dplyr::select(-region_name)
   poigs_hotspots_with_coords <- m04_expanded %>%
     dplyr::left_join(
-      region_info %>% dplyr::filter(region_type == "IGS"),
-      by = c("species", "Region_Name" = "region_name")
+      igs_region_info,
+      by = c("species", "poigs_key"),
+      relationship = "many-to-many"
     )
   
   if (nrow(poigs_hotspots_with_coords) == 0) {
@@ -224,32 +298,18 @@ get_hotspot_colors_from_config <- function(config) {
   
   tryCatch({
     # Get var_type color palette
-    var_type_palette <- get_color_palette(config, "var_type")
-    
-    if (is.null(var_type_palette)) {
-      stop("var_type color palette not found in config")
-    }
-    
-    # Extract colors (use [[]] to get pure strings without names)
-    cds_color <- var_type_palette[["snp"]]
-    poigs_color <- var_type_palette[["INDEL"]]
-    
-    if (is.null(cds_color) || is.null(poigs_color) || is.na(cds_color) || is.na(poigs_color)) {
-      stop("Required colors (snp, INDEL) not found in var_type palette")
-    }
-    
-    log_message(sprintf("Retrieved colors from config:"))
-    log_message(sprintf("  - CDS hotspots (SNP): %s", cds_color))
-    log_message(sprintf("  - poiGS hotspots (INDEL): %s", poigs_color))
-    
+    st <- cpop_style(config)
+    cds_color <- unname(st$class[["CDS"]])
+    poigs_color <- unname(st$class[["IGS"]])
+    log_message("Retrieved colours from cpop_style:")
+    log_message(sprintf("  - CDS hotspots: %s", cds_color))
+    log_message(sprintf("  - poiGS hotspots: %s", poigs_color))
     return(c(cds = cds_color, poigs = poigs_color))
     
   }, error = function(e) {
     log_message(sprintf("ERROR retrieving colors from config: %s", e$message), level = "error")
-    log_message("Using fallback colors", level = "warning")
-    
-    # Fallback colors
-    return(c(cds = "#CE4545", poigs = "#3e9faf"))
+    st <- cpop_style(NULL)
+    return(c(cds = unname(st$class[["CDS"]]), poigs = unname(st$class[["IGS"]])))
   })
 }
 
@@ -271,11 +331,18 @@ get_hotspot_colors_from_config <- function(config) {
 #' @keywords internal
 generate_figure_legend <- function(output_path, cds_hotspots, poigs_hotspots, hotspot_colors) {
   
-  # Calculate sharing statistics
-  cds_min <- min(cds_hotspots$num_species, na.rm = TRUE)
-  cds_max <- max(cds_hotspots$num_species, na.rm = TRUE)
-  poigs_min <- min(poigs_hotspots$num_species, na.rm = TRUE)
-  poigs_max <- max(poigs_hotspots$num_species, na.rm = TRUE)
+  sharing_range <- function(x) {
+    if (length(x) == 0 || all(is.na(x))) {
+      return(c(NA_real_, NA_real_))
+    }
+    c(min(x, na.rm = TRUE), max(x, na.rm = TRUE))
+  }
+  cds_rng <- sharing_range(cds_hotspots$num_species)
+  poigs_rng <- sharing_range(poigs_hotspots$num_species)
+  cds_min <- cds_rng[[1]]
+  cds_max <- cds_rng[[2]]
+  poigs_min <- poigs_rng[[1]]
+  poigs_max <- poigs_rng[[2]]
   
   # Extract base colors
   cds_base <- hotspot_colors[["cds"]]
@@ -285,20 +352,14 @@ generate_figure_legend <- function(output_path, cds_hotspots, poigs_hotspots, ho
   sink(output_path)
   cat("FIGURE LEGEND\n\n")
   
-  cat("Chromosome-level distribution of variant hotspots across 17 species. ")
-  cat("Each vertical bar represents the chloroplast genome of one species (IRA region only, LSC-IRA-SSC). ")
-  cat(sprintf("Red regions indicate CDS (coding sequence) hotspots (n=%d), ", 
-             nrow(cds_hotspots)))
-  cat(sprintf("while blue regions mark IGS (intergenic spacer) hotspots (n=%d). ", 
-             nrow(poigs_hotspots)))
-  cat("Circular markers denote the precise genomic positions of hotspots, ")
-  cat("with color intensity reflecting species sharing degree: ")
-  cat(sprintf("light colors represent low sharing (%d-%d species), ", 
-             min(cds_min, poigs_min), max(cds_min, poigs_min) + 1))
-  cat(sprintf("while dark colors indicate high sharing (%d-%d species). ", 
-             min(cds_max, poigs_max) - 1, max(cds_max, poigs_max)))
-  cat("Orange triangles mark the boundaries of Inverted Repeat (IR) regions. ")
-  cat("Hotspots were identified as genomic regions with variant frequencies exceeding the 75th percentile. ")
+  n_species <- length(unique(stats::na.omit(c(cds_hotspots$species, poigs_hotspots$species))))
+  cat(sprintf("Chromosome-level distribution of variant hotspots across %d species. ", n_species))
+  cat("Each bar represents the chloroplast genome of one species (LSC-IRA-SSC). ")
+  cat(sprintf("Shaded segments: CDS hotspot regions (%s) and IGS hotspot regions (%s). ",
+             cds_base, poigs_base))
+  cat(sprintf("Circles mark hotspot positions: CDS (n=%d, %s) and IGS (n=%d, %s). ",
+             nrow(cds_hotspots), cds_base, nrow(poigs_hotspots), poigs_base))
+  cat("Dark triangles mark Inverted Repeat (IR) boundaries. ")
   cat(sprintf("CDS hotspots: %d genes shared by %d-%d species. ", 
              length(unique(cds_hotspots$gene)), cds_min, cds_max))
   cat(sprintf("IGS hotspots: %d position-based orthologous intergenic spacers (poiGS) shared by %d-%d species.\n", 
@@ -309,71 +370,15 @@ generate_figure_legend <- function(output_path, cds_hotspots, poigs_hotspots, ho
 }
 
 
-#' Generate Dynamic Color Gradient
-#'
-#' @description Generates a dynamic color gradient based on actual species sharing range.
-#'   Automatically adjusts the number of gradient levels based on the data range.
-#'   
-#'   Rules:
-#'   - Range <= 5 species: Use exact range (e.g., 3-5 species → 3 levels)
-#'   - Range 6-10 species: Use 6 levels (balanced)
-#'   - Range > 10 species: Use min(10, ceiling(range/2)) levels (avoid over-density)
-#'
-#' @param base_color Base color (6-digit hex, no prefix) representing high sharing
-#' @param min_shared Minimum number of shared species
-#' @param max_shared Maximum number of shared species
-#' @param n_levels Number of gradient levels (auto-calculated if NULL)
-#' @return Vector of color codes (6-digit hex, no prefix)
-#' @keywords internal
-generate_color_gradient <- function(base_color, min_shared, max_shared, n_levels = NULL) {
-  
-  # Auto-calculate gradient levels based on sharing range
-  if (is.null(n_levels)) {
-    sharing_range <- max_shared - min_shared + 1
-    
-    n_levels <- if (sharing_range <= 5) {
-      sharing_range  # Exact match for small ranges
-    } else if (sharing_range <= 10) {
-      6  # Balanced for medium ranges
-    } else {
-      min(10, ceiling(sharing_range / 2))  # Avoid over-density for large ranges
-    }
-  }
-  
-  log_message(sprintf("Generating %d-level color gradient for sharing range: %d-%d species",
-                     n_levels, min_shared, max_shared))
-  
-  # Convert base_color to RGB
-  base_rgb <- col2rgb(paste0("#", base_color))
-  
-  # Generate light color by interpolating towards white (255, 255, 255)
-  # Use 70% interpolation to ensure sufficient contrast
-  light_rgb <- base_rgb + (255 - base_rgb) * 0.7
-  light_color <- rgb(light_rgb[1], light_rgb[2], light_rgb[3], maxColorValue = 255)
-  dark_color <- paste0("#", base_color)
-  
-  # Generate smooth gradient using colorRampPalette
-  gradient_colors <- colorRampPalette(c(light_color, dark_color))(n_levels)
-  
-  # Remove # prefix for RIdeogram compatibility
-  gradient_colors <- substr(gradient_colors, 2, 7)
-  
-  log_message(sprintf("  Gradient: %s (light, low sharing) -> %s (dark, high sharing)", 
-                     gradient_colors[1], gradient_colors[n_levels]))
-  
-  return(gradient_colors)
-}
-
-
 #' Prepare Hotspot Markers for RIdeogram
 #' 
-#' @description Combines CDS and poiGS hotspot data into RIdeogram marker format
-#'   with color gradients to represent species sharing degree.
+#' @description Combines CDS and poiGS hotspot data into RIdeogram marker format.
+#'   Markers use the solid CDS / IGS region colour; sharing degree is reported
+#'   in \code{num_species_shared}, not encoded by colour.
 #'   
 #'   Color and shape:
 #'   - Color format: Pure 6-digit hex (no # prefix, no alpha) for RIdeogram compatibility
-#'   - Color gradient: Light→Dark based on species sharing degree
-#'   - Shape: circle only (simplified from box/circle system)
+#'   - Shape: circle only
 #'   
 #' @param cds_hotspots Data frame with CDS hotspot coordinates
 #' @param poigs_hotspots Data frame with poiGS hotspot coordinates
@@ -393,82 +398,83 @@ prepare_hotspot_markers <- function(cds_hotspots, poigs_hotspots, species_id_map
   log_message(sprintf("  - CDS base: %s", cds_base))
   log_message(sprintf("  - poiGS base: %s", poigs_base))
   
-  # Calculate sharing statistics for CDS
-  cds_max_shared <- max(cds_hotspots$num_species, na.rm = TRUE)
-  cds_min_shared <- min(cds_hotspots$num_species, na.rm = TRUE)
-  
-  log_message(sprintf("CDS sharing range: %d-%d species", cds_min_shared, cds_max_shared))
-  
-  # Generate a dynamic color gradient for CDS
-  cds_gradient <- generate_color_gradient(
-    base_color = cds_base,
-    min_shared = cds_min_shared,
-    max_shared = cds_max_shared
+  empty_hotspot_markers <- data.frame(
+    Type = character(),
+    Shape = character(),
+    Chr = character(),
+    Start = numeric(),
+    End = numeric(),
+    color = character(),
+    species = character(),
+    label = character(),
+    hotspot_type = character(),
+    genome_region = character(),
+    num_species_shared = integer(),
+    stringsAsFactors = FALSE
   )
   
-  # Prepare CDS markers with color gradient
-  cds_markers <- cds_hotspots %>%
-    dplyr::mutate(
-      Chr = as.character(species_id_mapping[species]),
-      Start = position,
-      End = position,
-      Type = "CDS_Hotspot",
-      # Shape: circle only (simplified)
-      Shape = "circle",
-      # Map num_species to color gradient index
-      color_index = pmin(pmax(num_species - cds_min_shared + 1, 1), length(cds_gradient)),
-      color = cds_gradient[color_index],
-      label = gene,
-      num_species_shared = num_species,
-      hotspot_type = "CDS",
-      genome_region = "CDS"
-    ) %>%
-    dplyr::filter(!is.na(Chr) & !is.na(Start))
-  
-  log_message(sprintf("Prepared CDS markers: %d records", nrow(cds_markers)))
-  log_message(sprintf("  - Color distribution:"))
-  color_dist_cds <- table(cds_markers$color)
-  for (i in seq_along(color_dist_cds)) {
-    log_message(sprintf("    %s: %d markers", names(color_dist_cds)[i], color_dist_cds[i]))
+  if (nrow(cds_hotspots) == 0) {
+    cds_markers <- empty_hotspot_markers
+    log_message("Prepared CDS markers: 0 records (source omitted or empty)")
+  } else {
+    cds_max_shared <- max(cds_hotspots$num_species, na.rm = TRUE)
+    cds_min_shared <- min(cds_hotspots$num_species, na.rm = TRUE)
+    
+    log_message(sprintf("CDS sharing range: %d-%d species", cds_min_shared, cds_max_shared))
+    
+    cds_markers <- cds_hotspots %>%
+      dplyr::mutate(
+        Chr = as.character(species_id_mapping[species]),
+        Start = position,
+        End = position,
+        Type = "CDS_Hotspot",
+        Shape = "circle",
+        color = cds_base,
+        label = gene,
+        num_species_shared = num_species,
+        hotspot_type = "CDS",
+        genome_region = "CDS"
+      ) %>%
+      dplyr::filter(!is.na(Chr) & !is.na(Start))
+    
+    log_message(sprintf("Prepared CDS markers: %d records", nrow(cds_markers)))
+    log_message(sprintf("  - Color distribution:"))
+    color_dist_cds <- table(cds_markers$color)
+    for (i in seq_along(color_dist_cds)) {
+      log_message(sprintf("    %s: %d markers", names(color_dist_cds)[i], color_dist_cds[i]))
+    }
   }
   
-  # Calculate sharing statistics for poiGS
-  poigs_max_shared <- max(poigs_hotspots$num_species, na.rm = TRUE)
-  poigs_min_shared <- min(poigs_hotspots$num_species, na.rm = TRUE)
-  
-  log_message(sprintf("poiGS sharing range: %d-%d species", poigs_min_shared, poigs_max_shared))
-  
-  # Generate a dynamic color gradient for poiGS
-  poigs_gradient <- generate_color_gradient(
-    base_color = poigs_base,
-    min_shared = poigs_min_shared,
-    max_shared = poigs_max_shared
-  )
-  
-  # Prepare poiGS markers with color gradient
-  poigs_markers <- poigs_hotspots %>%
-    dplyr::mutate(
-      Chr = as.character(species_id_mapping[species]),
-      Start = position,
-      End = position,
-      Type = "poiGS_Hotspot",
-      # Shape: circle only
-      Shape = "circle",
-      # Map num_species to color gradient index
-      color_index = pmin(pmax(num_species - poigs_min_shared + 1, 1), length(poigs_gradient)),
-      color = poigs_gradient[color_index],
-      label = region_name,
-      num_species_shared = num_species,
-      hotspot_type = "poiGS",
-      genome_region = "IGS"
-    ) %>%
-    dplyr::filter(!is.na(Chr) & !is.na(Start))
-  
-  log_message(sprintf("Prepared poiGS markers: %d records", nrow(poigs_markers)))
-  log_message(sprintf("  - Color distribution:"))
-  color_dist_poigs <- table(poigs_markers$color)
-  for (i in seq_along(color_dist_poigs)) {
-    log_message(sprintf("    %s: %d markers", names(color_dist_poigs)[i], color_dist_poigs[i]))
+  if (nrow(poigs_hotspots) == 0) {
+    poigs_markers <- empty_hotspot_markers
+    log_message("Prepared poiGS markers: 0 records (source omitted or empty)")
+  } else {
+    poigs_max_shared <- max(poigs_hotspots$num_species, na.rm = TRUE)
+    poigs_min_shared <- min(poigs_hotspots$num_species, na.rm = TRUE)
+    
+    log_message(sprintf("poiGS sharing range: %d-%d species", poigs_min_shared, poigs_max_shared))
+    
+    poigs_markers <- poigs_hotspots %>%
+      dplyr::mutate(
+        Chr = as.character(species_id_mapping[species]),
+        Start = position,
+        End = position,
+        Type = "poiGS_Hotspot",
+        Shape = "circle",
+        color = poigs_base,
+        label = region_name,
+        num_species_shared = num_species,
+        hotspot_type = "poiGS",
+        genome_region = "IGS"
+      ) %>%
+      dplyr::filter(!is.na(Chr) & !is.na(Start))
+    
+    log_message(sprintf("Prepared poiGS markers: %d records", nrow(poigs_markers)))
+    log_message(sprintf("  - Color distribution:"))
+    color_dist_poigs <- table(poigs_markers$color)
+    for (i in seq_along(color_dist_poigs)) {
+      log_message(sprintf("    %s: %d markers", names(color_dist_poigs)[i], color_dist_poigs[i]))
+    }
   }
   
   # Combine markers

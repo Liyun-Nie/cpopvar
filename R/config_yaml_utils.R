@@ -338,4 +338,4 @@ create_quick_config <- function(input_data_path, session_id = NULL, output_file 
   }
 }
 
-# cat("✓ YAML configuration utilities loaded successfully\n")
+# cat("[ok] YAML configuration utilities loaded successfully\n")

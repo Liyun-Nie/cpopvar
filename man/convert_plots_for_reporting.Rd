@@ -4,7 +4,15 @@
 \alias{convert_plots_for_reporting}
 \title{Convert PDF plots to additional formats}
 \usage{
-convert_plots_for_reporting(plots_dir, config, session_id = NULL)
+convert_plots_for_reporting(
+  plots_dir,
+  config,
+  session_id = NULL,
+  package_available = function(package) {
+     requireNamespace(package, quietly = TRUE)
+
+    }
+)
 }
 \arguments{
 \item{plots_dir}{Path to plots directory}
@@ -12,6 +20,8 @@ convert_plots_for_reporting(plots_dir, config, session_id = NULL)
 \item{config}{Configuration object}
 
 \item{session_id}{Session identifier for logging}
+
+\item{package_available}{Function that tells whether a package is installed; replaceable for tests.}
 }
 \value{
 List of conversion results

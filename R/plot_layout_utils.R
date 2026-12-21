@@ -45,7 +45,7 @@ arrange_plots_smart_grid <- function(plot_list,
 
   log_message(sprintf("Grid layout: %d rows x %d columns", n_rows, n_cols))
 
-  # ggplot2 4.x cannot convert ggpubr::stat_compare_means(comparisons = ...)
+  # ggplot2 4.x cannot convert ggpubr's stat_compare_means(comparisons = ...)
   # layers through ggplotGrob()/gridExtra/cowplot. Try backends independently
   # so a grob conversion failure does not collapse a multi-plot grid to one panel.
   try_backend <- function(name, builder) {

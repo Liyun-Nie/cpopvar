@@ -2,25 +2,21 @@
 % Please edit documentation in R/get_color_palette.R
 \name{get_color_palette}
 \alias{get_color_palette}
-\title{Get a color palette based on V4 architecture unified color system.}
+\title{Get a color palette from the run style, with optional YAML overrides.}
 \usage{
 get_color_palette(config, concept_or_variable, variable_values = NULL)
 }
 \arguments{
 \item{config}{The full configuration object for the current run.}
 
-\item{concept_or_variable}{Either a plot_type concept name (e.g., "global_heatmap") or variable name (e.g., "region_type").}
+\item{concept_or_variable}{Plot concept or grouping variable name.}
 
-\item{variable_values}{A vector of the unique actual values from the data for the given variable (for variable mapping).}
+\item{variable_values}{Unique values to map when grouping a variable.}
 }
 \value{
-A named vector/list of colors suitable for ggplot2 scales.
+A named vector or named list of colours.
 }
 \description{
-This function implements the three-layer override model:
-\enumerate{
-\item Custom Palettes (highest priority): by_variable and by_concept
-\item Default Palette (global fallback): ggsci palette selection
-\item ggplot2 Engine (basic elements): handled elsewhere
-}
+Custom \code{by_variable} / \code{by_concept} palettes still win when present.
+Otherwise colours come from \code{\link[=cpop_style]{cpop_style()}}.
 }

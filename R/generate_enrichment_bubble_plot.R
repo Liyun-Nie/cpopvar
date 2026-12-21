@@ -51,7 +51,7 @@ generate_enrichment_bubble_plot <- function(core_hotspots, config, task_params =
                 label = "No significant functional enrichment found", 
                 size = 6, hjust = 0.5, vjust = 0.5) +
         # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-{ theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; get_application_theme(theme_name) } +
+cpop_plot_theme(config) +
         ggplot2::labs(title = "Functional Enrichment Analysis",
              subtitle = "No significantly enriched functional categories")
       
@@ -75,8 +75,8 @@ generate_enrichment_bubble_plot <- function(core_hotspots, config, task_params =
       ) +
       scale_color_gradient(
         name = "-log10(P adj)",
-        low = plot_colors[["gradient"]][1],
-        high = plot_colors[["gradient"]][2],
+        low = cpop_style(config)$seq(point = TRUE)[[1]],
+        high = cpop_style(config)$seq(point = TRUE)[[2]],
         guide = guide_colorbar(override.aes = list(alpha = 1))
       ) +
       scale_x_continuous(
@@ -89,8 +89,8 @@ generate_enrichment_bubble_plot <- function(core_hotspots, config, task_params =
         y = "Functional Group"
       ) +
       # V24 FINAL FIX: Correctly call get_application_theme by extracting the theme name string.
-{ theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"; get_application_theme(theme_name) } +
-      geom_vline(xintercept = 1, linetype = geom_defaults$line_ref_linetype, color = plot_colors[["ref_line_color"]], alpha = geom_defaults$line_ref_alpha)
+cpop_plot_theme(config) +
+      geom_vline(xintercept = 1, linetype = geom_defaults$line_ref_linetype, color = cpop_style(config)$neutral$line, alpha = geom_defaults$line_ref_alpha)
     
     metadata <- list(
       significant_categories = nrow(plot_data),

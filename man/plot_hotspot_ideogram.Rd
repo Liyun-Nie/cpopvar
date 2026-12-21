@@ -9,7 +9,8 @@ plot_hotspot_ideogram(
   regions_heatmap,
   hotspot_markers,
   output_dir,
-  config
+  config,
+  chr_labels = NULL
 )
 }
 \arguments{

@@ -12,10 +12,13 @@ calculate_correlation_pvalues(data_matrix, method = "spearman")
 \item{method}{Correlation method to use (default: "spearman")}
 }
 \value{
-Matrix of p-values for pairwise correlations
+Matrix of raw p-values for pairwise correlations
 }
 \description{
-Calculates pairwise correlation p-values between rows of a data matrix
+Pairwise correlation p-values between rows. Diagonal is NA.
+Zero-variance rows and pairs with |r| = 1 receive NA. Returns the raw
+\code{cor.test} p-value; BH adjustment of the upper triangle is applied by
+callers via \code{\link[=adjust_p_matrix_upper]{adjust_p_matrix_upper()}}.
 }
 \details{
 Calculate correlation p-values for data matrix

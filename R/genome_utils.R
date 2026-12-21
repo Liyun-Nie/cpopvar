@@ -70,7 +70,8 @@
 #'
 #' @importFrom dplyr filter bind_rows
 #' @export
-generate_region_labels <- function(species_regions_df, species_map) {
+#' @param config Run configuration list, or `NULL` for the defaults.
+generate_region_labels <- function(species_regions_df, species_map, config = NULL) {
   
   # Input validation
   if (is.null(species_regions_df) || !is.data.frame(species_regions_df)) {
@@ -89,12 +90,12 @@ generate_region_labels <- function(species_regions_df, species_map) {
                  paste(missing_cols, collapse = ", ")))
   }
   
-  # Define region colors for consistent visualization
+  st <- cpop_style(config)
   region_colors <- list(
-    "LSC" = "#2E8B57",    # Sea green for Large Single Copy
-    "IRa" = "#4169E1",    # Royal blue for Inverted Repeat a
-    "SSC" = "#DC143C",    # Crimson for Small Single Copy  
-    "IRb" = "#4169E1"     # Royal blue for Inverted Repeat b (same as IRa)
+    "LSC" = unname(st$class[["LSC"]]),
+    "IRa" = unname(st$class[["IRa"]]),
+    "SSC" = unname(st$class[["SSC"]]),
+    "IRb" = unname(st$class[["IRb"]])
   )
   
   # Initialize result data frame

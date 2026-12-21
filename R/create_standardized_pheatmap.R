@@ -68,6 +68,7 @@ create_standardized_pheatmap <- function(data_matrix,
     number_color = "black",
     fontsize_number = if(is.character(display_numbers)) 6 else 7,
     silent = TRUE,
+    na_col = cpop_style(NULL)$neutral$missing,
     ...
   )
 }

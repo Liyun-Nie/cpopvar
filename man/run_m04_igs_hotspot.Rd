@@ -53,7 +53,7 @@ M04 IGS Hotspot Analysis Module Orchestrator
 The M04 module implements a focused IGS analysis pipeline:
 \enumerate{
 \item \strong{Strict IGS filtering}: Applies data_scoping to retain only region_type == "IGS"
-\item \strong{Data reshaping}: Transforms data into species × IGS_region frequency matrix
+\item \strong{Data reshaping}: Transforms data into species x IGS_region frequency matrix
 \item \strong{Heatmap generation}: Calls generate_global_frequency_heatmap with IGS-specific title
 \item \strong{Quality logging}: Records analysis statistics and file locations
 }

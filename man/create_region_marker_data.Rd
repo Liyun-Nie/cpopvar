@@ -7,7 +7,8 @@
 create_region_marker_data(
   regions_data,
   species_id_mapping,
-  display_mode = "full"
+  display_mode = "full",
+  config = NULL
 )
 }
 \arguments{

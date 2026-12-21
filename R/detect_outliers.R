@@ -53,41 +53,31 @@ detect_outliers <- function(data,
       stop(sprintf("Group column '%s' not found in data", group_col))
     }
     
-    # Remove NA values for analysis
-    clean_data <- data[!is.na(data[[value_col]]), ]
-    
-    if (nrow(clean_data) == 0) {
+    if (all(is.na(data[[value_col]]))) {
       log_message("No non-NA values found for outlier detection", level = "warning")
       return(if (return_type == "outliers_only") data.frame() else create_empty_outlier_result())
     }
     
     log_message(sprintf("Starting outlier detection: method=%s, groups=%s, n=%d", 
-                       method, ifelse(is.null(group_col), "none", "grouped"), nrow(clean_data)))
+                       method, ifelse(is.null(group_col), "none", "grouped"), nrow(data)))
     
-    # Perform outlier detection
+    # Perform outlier detection (row-aligned with input)
     if (is.null(group_col)) {
-      # Global outlier detection
       outlier_results <- detect_outliers_single_group(
-        clean_data, value_col, method, iqr_multiplier, z_threshold, modified_z_threshold
+        data, value_col, method, iqr_multiplier, z_threshold, modified_z_threshold
       )
     } else {
-      # Group-wise outlier detection
       outlier_results <- detect_outliers_by_group(
-        clean_data, value_col, group_col, method, iqr_multiplier, 
+        data, value_col, group_col, method, iqr_multiplier, 
         z_threshold, modified_z_threshold, min_group_size
       )
     }
     
     # Return results based on requested format
     if (return_type == "outliers_only") {
-      # Extract just the outlier rows
-      if (is.null(group_col)) {
-        outlier_mask <- outlier_results$is_outlier
-        outliers <- clean_data[outlier_mask, ]
-      } else {
-        outliers <- outlier_results$data[outlier_results$data$is_outlier, ]
-        outliers$is_outlier <- NULL  # Remove the temporary column
-      }
+      outlier_mask <- outlier_results$is_outlier
+      outlier_mask[is.na(outlier_mask)] <- FALSE
+      outliers <- data[outlier_mask, , drop = FALSE]
       
       # Add metadata columns
       if (nrow(outliers) > 0) {
@@ -102,7 +92,7 @@ detect_outliers <- function(data,
     } else {
       # Return full analysis results
       log_message(sprintf("Outlier detection completed: %d outliers from %d total points", 
-                         sum(outlier_results$is_outlier, na.rm = TRUE), nrow(clean_data)))
+                         sum(outlier_results$is_outlier, na.rm = TRUE), nrow(data)))
       return(outlier_results)
     }
     
@@ -157,76 +147,68 @@ detect_outliers_single_group <- function(data, value_col, method, iqr_multiplier
 #' @return List with outlier analysis results
 detect_outliers_by_group <- function(data, value_col, group_col, method, iqr_multiplier,
                                     z_threshold, modified_z_threshold, min_group_size) {
-  
-  # Initialize empty result for outliers
-  all_outliers <- data.frame()
-  
-  # Process each group separately
+  n <- nrow(data)
+  is_outlier <- rep(FALSE, n)
+  status <- rep("assessed", n)
+  score <- rep(NA_real_, n)
+  fence_low <- rep(NA_real_, n)
+  fence_high <- rep(NA_real_, n)
+  skip_label <- sprintf("not assessed (n < %d)", min_group_size)
+
   unique_groups <- unique(data[[group_col]])
-  
   for (group in unique_groups) {
-    group_data <- data[data[[group_col]] == group, ]
-    
-    if (nrow(group_data) < min_group_size) {
-      # For small groups, apply simplified detection if at least 2 points exist
-      if (nrow(group_data) >= 2) {
-        values <- group_data[[value_col]]
-        mean_val <- mean(values, na.rm = TRUE)
-        sd_val <- stats::sd(values, na.rm = TRUE)
-        
-        if (!is.na(sd_val) && sd_val > 0) {
-          # Use 2*SD for very small groups
-          outlier_mask <- abs(values - mean_val) > 2 * sd_val
-          if (any(outlier_mask, na.rm = TRUE)) {
-            outliers <- group_data[outlier_mask, ]
-            all_outliers <- rbind(all_outliers, outliers)
-          }
-        }
-      }
-      next  # Skip to next group
+    idx <- which(data[[group_col]] == group)
+    values <- data[[value_col]][idx]
+    n_ok <- sum(!is.na(values))
+    if (n_ok < min_group_size) {
+      status[idx] <- skip_label
+      next
     }
-    
-    # Calculate outliers for this group using specified method
-    values <- group_data[[value_col]]
-    outlier_info <- calculate_outliers_by_method(values, method, iqr_multiplier,
-                                                z_threshold, modified_z_threshold)
-    
-    # Add outliers to results
-    if (any(outlier_info$is_outlier, na.rm = TRUE)) {
-      outliers <- group_data[outlier_info$is_outlier, ]
-      all_outliers <- rbind(all_outliers, outliers)
+    ok <- !is.na(values)
+    outlier_info <- calculate_outliers_by_method(
+      values[ok], method, iqr_multiplier, z_threshold, modified_z_threshold
+    )
+    is_outlier[idx[ok]] <- outlier_info$is_outlier
+    status[idx[!ok]] <- "not assessed (NA)"
+    if (!is.null(outlier_info$lower_bound)) {
+      fence_low[idx] <- outlier_info$lower_bound
+      fence_high[idx] <- outlier_info$upper_bound
+    }
+    if (!is.null(outlier_info$z_scores)) {
+      score[idx[ok]] <- outlier_info$z_scores
+    }
+    if (!is.null(outlier_info$modified_z_scores)) {
+      score[idx[ok]] <- outlier_info$modified_z_scores
     }
   }
-  
-  # Create summary by group
-  group_summary <- data %>%
-    dplyr::group_by(!!rlang::sym(group_col)) %>%
-    dplyr::summarise(
-      n_total = dplyr::n(),
-      n_outliers = sum(.data[[value_col]] %in% all_outliers[[value_col]], na.rm = TRUE),
-      outlier_percentage = round(100 * n_outliers / n_total, 2),
-      mean_value = mean(.data[[value_col]], na.rm = TRUE),
-      median_value = stats::median(.data[[value_col]], na.rm = TRUE),
-      .groups = "drop"
-    )
-  
-  # Create combined result with outlier flags
+
   data_with_flags <- data
-  data_with_flags$is_outlier <- data[[value_col]] %in% all_outliers[[value_col]]
-  
-  result <- list(
+  data_with_flags$is_outlier <- is_outlier
+  data_with_flags$assessment_status <- status
+  data_with_flags$outlier_score <- score
+  data_with_flags$fence_low <- fence_low
+  data_with_flags$fence_high <- fence_high
+
+  group_summary <- data.frame(
+    group = unique_groups,
+    n_total = vapply(unique_groups, function(g) sum(data[[group_col]] == g), integer(1)),
+    n_outliers = vapply(unique_groups, function(g) sum(is_outlier[data[[group_col]] == g], na.rm = TRUE), integer(1)),
+    stringsAsFactors = FALSE
+  )
+  names(group_summary)[1] <- group_col
+  group_summary$outlier_percentage <- round(100 * group_summary$n_outliers / group_summary$n_total, 2)
+
+  list(
     data = data_with_flags,
-    is_outlier = data_with_flags$is_outlier,
+    is_outlier = is_outlier,
     method = method,
     group_summary = group_summary,
     overall_summary = list(
-      n_total = nrow(data),
-      n_outliers = nrow(all_outliers),
-      outlier_percentage = round(100 * nrow(all_outliers) / nrow(data), 2)
+      n_total = n,
+      n_outliers = sum(is_outlier, na.rm = TRUE),
+      outlier_percentage = round(100 * sum(is_outlier, na.rm = TRUE) / n, 2)
     )
   )
-  
-  return(result)
 }
 
 #' Calculate outliers using specific method
@@ -253,7 +235,7 @@ calculate_outliers_by_method <- function(values, method, iqr_multiplier,
     lower_bound <- q1 - iqr_multiplier * iqr
     upper_bound <- q3 + iqr_multiplier * iqr
     
-    is_outlier <- values < lower_bound | values > upper_bound
+    is_outlier <- !is.na(values) & (values < lower_bound | values > upper_bound)
     
     outlier_info <- list(
       method = "IQR",
@@ -277,7 +259,7 @@ calculate_outliers_by_method <- function(values, method, iqr_multiplier,
       z_scores <- abs(values - mean_val) / sd_val
     }
     
-    is_outlier <- z_scores > z_threshold
+    is_outlier <- !is.na(z_scores) & z_scores > z_threshold
     
     outlier_info <- list(
       method = "Z_score",
@@ -299,7 +281,7 @@ calculate_outliers_by_method <- function(values, method, iqr_multiplier,
       modified_z_scores <- 0.6745 * (values - median_val) / mad_val
     }
     
-    is_outlier <- abs(modified_z_scores) > modified_z_threshold
+    is_outlier <- !is.na(modified_z_scores) & abs(modified_z_scores) > modified_z_threshold
     
     outlier_info <- list(
       method = "modified_Z",
@@ -390,5 +372,18 @@ create_empty_outlier_result <- function() {
   ))
 }
 
-# Log successful loading
-# log_message("Unified outlier detection system loaded successfully")
+#' Parse the UI outlier-rule token into method and thresholds
+#'
+#' @param rule Character token such as `"IQR_1.5"`, `"modified_Z_3.5"`, `"Z_3"`.
+#' @return List with method and numeric thresholds.
+#' @keywords internal
+parse_outlier_rule <- function(rule) {
+  rule <- as.character(rule %||% "IQR_1.5")[1]
+  if (is.na(rule) || !nzchar(rule) || grepl("^IQR", rule, ignore.case = TRUE)) {
+    return(list(method = "IQR", iqr_multiplier = 1.5, z_threshold = 3, modified_z_threshold = 3.5, threshold = 1.5))
+  }
+  if (grepl("modified", rule, ignore.case = TRUE)) {
+    return(list(method = "modified_Z", iqr_multiplier = 1.5, z_threshold = 3, modified_z_threshold = 3.5, threshold = 3.5))
+  }
+  list(method = "Z_score", iqr_multiplier = 1.5, z_threshold = 3, modified_z_threshold = 3.5, threshold = 3)
+}

@@ -11,7 +11,7 @@
 ############################################################
 
 #' Lighten a hex color by a specified amount
-#' @param hex_color A hex color string (e.g., "#3B4992FF")
+#' @param hex_color A hex color string from the run style
 #' @param amount Lightening factor (0-1, where 1 is white)
 #' @return Lightened hex color
 #' @keywords internal
@@ -58,7 +58,7 @@ lighten_color <- function(hex_color, amount = 0.5) {
 #' This function creates chromosome ideogram visualizations by:
 #' 1. Preparing data in RIdeogram-compatible format
 #' 2. Calling RIdeogram::ideogram() with density overlay
-#' 3. Converting SVG output to final format (PDF/PNG) using RIdeogram::convertSVG()
+#' 3. Converting SVG output to final format (PDF/PNG) using rsvg::rsvg_pdf() / rsvg::rsvg_png()
 #' 4. Applying configuration-driven visual parameters
 #'
 #' The function supports configurable color schemes through the config object.
@@ -90,7 +90,8 @@ lighten_color <- function(hex_color, amount = 0.5) {
 #' )
 #' }
 #'
-#' @importFrom RIdeogram ideogram convertSVG
+#' @importFrom RIdeogram ideogram
+#' @importFrom rsvg rsvg_pdf rsvg_png
 #' @export
 generate_chromosome_distribution_plot <- function(karyotype_data,
                                                  track1_data, 
@@ -221,18 +222,31 @@ generate_chromosome_distribution_plot <- function(karyotype_data,
   }
   
   # Build gradient colors dynamically based on variant type using var_type colors
+  st <- cpop_style(config)
   var_type_colors <- get_color_palette(config, "var_type")
+  snp_col <- unname(st$class[["SNP"]])
+  indel_col <- unname(st$class[["INDEL"]])
   
-  if (!is.null(variant_type_track1) && !is.null(var_type_colors) && variant_type_track1 %in% names(var_type_colors)) {
-    # Build 3-level gradient: white -> light color -> configured color
-    base_color <- var_type_colors[[variant_type_track1]]
-    colorset1 <- c("#f7f7f7", lighten_color(base_color, 0.5), base_color)
-    log_message(sprintf("M05: Using variant-specific color for %s: %s", variant_type_track1, base_color))
-    log_message(sprintf("M05: Track 1 gradient: %s", paste(colorset1, collapse = " -> ")))
+  density_track <- function(class_key, fallback) {
+    mapped <- cpop_class_color(st, class_key)
+    base_color <- if (!is.na(mapped)) mapped else fallback
+    if (isTRUE(st$seq_custom)) {
+      return(st$seq())
+    }
+    c("white", lighten_color(base_color, 0.5), base_color)
+  }
+  combined_view <- !is.null(task_params$current_plot_mode) &&
+    grepl("snp_vs_indel", task_params$current_plot_mode, fixed = TRUE)
+
+  if (combined_view) {
+    colorset1 <- c("white", lighten_color(snp_col, 0.5), snp_col)
+    log_message("Ideogram: Combined SNP+INDEL view uses variant-type colours")
+  } else if (!is.null(variant_type_track1) && !is.null(var_type_colors)) {
+    colorset1 <- density_track(variant_type_track1, snp_col)
+    log_message(sprintf("Ideogram: Track 1 gradient: %s", paste(colorset1, collapse = " -> ")))
   } else {
-    # Fallback to default blue gradient
-    colorset1 <- c("#f7f7f7", "#80B1D3", "#0000FF")
-    log_message("M05: Using default track 1 colors (variant color not found in config)")
+    colorset1 <- density_track("SNP", snp_col)
+    log_message("Ideogram: Using SNP class colour for track 1")
   }
   
   # colorset2 is only used for heatmap mode (track2 when label_type == "heatmap")
@@ -244,15 +258,15 @@ generate_chromosome_distribution_plot <- function(karyotype_data,
     }
     
     # Build gradient colors using var_type colors for track2
-    if (!is.null(variant_type_track2) && !is.null(var_type_colors) && variant_type_track2 %in% names(var_type_colors)) {
-      base_color <- var_type_colors[[variant_type_track2]]
-      colorset2 <- c("#f7f7f7", lighten_color(base_color, 0.5), base_color)
-      log_message(sprintf("M05: Using variant-specific color for %s: %s", variant_type_track2, base_color))
-      log_message(sprintf("M05: Track 2 gradient: %s", paste(colorset2, collapse = " -> ")))
+    if (combined_view) {
+      colorset2 <- c("white", lighten_color(indel_col, 0.5), indel_col)
+      log_message("Ideogram: Combined view track 2 uses INDEL class colour")
+    } else if (!is.null(variant_type_track2)) {
+      colorset2 <- density_track(variant_type_track2, indel_col)
+      log_message(sprintf("Ideogram: Track 2 gradient: %s", paste(colorset2, collapse = " -> ")))
     } else {
-      # Fallback to default orange gradient
-      colorset2 <- c("#f7f7f7", "#FB8072", "#FF4500")
-      log_message("M05: Using default track 2 colors (variant color not found in config)")
+      colorset2 <- density_track("INDEL", indel_col)
+      log_message("Ideogram: Using INDEL class colour for track 2")
     }
   } else {
     # For marker mode, colorset2 is not used
@@ -291,44 +305,26 @@ generate_chromosome_distribution_plot <- function(karyotype_data,
       Ly = 20                           # Legend Y position
     )
     
-    # Define output file paths
-    svg_file <- "chromosome.svg"  # RIdeogram default output name
-    final_output <- paste0(basename(output_path_base), ".pdf")
+    # RIdeogram::ideogram() writes chromosome.svg in the current (output) directory.
+    # Convert to the expected full path without relying on the working directory.
+    svg_file <- file.path(output_dir, "chromosome.svg")
+    pdf_file <- paste0(output_path_base, ".pdf")
+    png_file <- paste0(output_path_base, ".png")
     
-    # Convert SVG to final format (default to PDF)
-    if (grepl("\\.pdf$", final_output) || !grepl("\\.(png|jpg|jpeg)$", final_output)) {
-      # Convert to PDF format
-      RIdeogram::convertSVG(
-        svg_file, 
-        device = "pdf",
-        width = width_param,
-        height = height_param,
-        dpi = dpi_param
-      )
-      final_file <- paste0(tools::file_path_sans_ext(svg_file), ".pdf")
+    chr_labels <- task_params$chr_short_labels
+    if (!is.null(chr_labels) && length(chr_labels) > 0L) {
+      rideogram_relabel_svg(svg_file, chr_labels)
+    }
+
+    if (grepl("\\.png$|\\.jpg$|\\.jpeg$", output_path_base, ignore.case = TRUE)) {
+      rsvg::rsvg_png(svg_file, file = png_file)
+      final_path <- png_file
     } else {
-      # Convert to PNG format
-      RIdeogram::convertSVG(
-        svg_file, 
-        device = "png",
-        width = width_param,
-        height = height_param,
-        dpi = dpi_param
-      )
-      final_file <- paste0(tools::file_path_sans_ext(svg_file), ".png")
+      rsvg::rsvg_pdf(svg_file, file = pdf_file)
+      cpop_rsvg_png_copy(svg_file, pdf_file, cpop_png_settings(config))
+      final_path <- pdf_file
     }
-    
-    # Rename to desired output name if different
-    if (final_file != final_output) {
-      if (file.exists(final_file)) {
-        file.rename(final_file, final_output)
-        final_file <- final_output
-      }
-    }
-    
-    # Construct full path for return
-    final_path <- file.path(output_dir, final_file)
-    
+
     # Log success
     if (exists("log_message")) {
       log_message(sprintf("Successfully generated pan-species dual-track chromosome ideogram: %s", final_path))

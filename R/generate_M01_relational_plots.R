@@ -24,55 +24,33 @@ generate_correlation_heatmap <- function(correlation_results, output_file, confi
     warning("generate_correlation_heatmap: No data available for plotting")
     return(NULL)
   }
-  
-  # Prepare data for heatmap (long format) - aligned with M05 data structure
+  if (!"spearman_p_fdr" %in% names(plot_data)) {
+    plot_data <- apply_fdr_correction(plot_data, fdr_method = "BH")
+  }
+
   heatmap_data <- plot_data %>%
-    dplyr::select(species, pearson_r, spearman_r, pearson_p, spearman_p) %>%
-    tidyr::pivot_longer(
-      cols = c(pearson_r, spearman_r),
-      names_to = "method",
-      values_to = "correlation"
-    ) %>%
     dplyr::mutate(
-      method = dplyr::case_when(
-        method == "pearson_r" ~ "Pearson",
-        method == "spearman_r" ~ "Spearman",
-        TRUE ~ method
-      )
-    )
-  
-  # Add p-values for significance annotation
-  heatmap_data <- heatmap_data %>%
-    dplyr::left_join(
-      plot_data %>%
-        dplyr::select(species, pearson_p, spearman_p) %>%
-        tidyr::pivot_longer(
-          cols = c(pearson_p, spearman_p),
-          names_to = "p_method",
-          values_to = "p_value"
-        ) %>%
-        dplyr::mutate(
-          method = dplyr::case_when(
-            p_method == "pearson_p" ~ "Pearson",
-            p_method == "spearman_p" ~ "Spearman",
-            TRUE ~ NA_character_
-          )
-        ) %>%
-        dplyr::select(species, method, p_value),
-      by = c("species", "method")
-    ) %>%
-    dplyr::mutate(
-      significance = dplyr::case_when(
-        p_value < 0.001 ~ "***",
-        p_value < 0.01 ~ "**",
-        p_value < 0.05 ~ "*",
-        TRUE ~ ""
-      ),
+      method = "Spearman",
+      correlation = spearman_r,
+      p_value = spearman_p_fdr,
+      significance = p_to_stars(p_value),
       label_text = sprintf("%.2f%s", correlation, significance)
     )
   
-  # Apply species ordering (use apply_species_ordering helper)
-  heatmap_data_ordered <- apply_species_ordering(heatmap_data, config)
+  species_order <- NULL
+  if (is.character(config$species_order) && length(config$species_order)) {
+    species_order <- config$species_order
+  } else if (!is.null(config$session_info$session_id)) {
+    session_paths <- get_session_paths(config$session_info$session_id)
+    species_order_file <- file.path(session_paths$raw, "species_label_order.csv")
+    if (file.exists(species_order_file)) {
+      species_order_data <- utils::read.csv(species_order_file, stringsAsFactors = FALSE)
+      species_order <- species_order_data[[1]]
+    }
+  }
+  heatmap_data_ordered <- apply_species_ordering(
+    heatmap_data, species_order, "species"
+  )
   
   # Reverse species order for heatmap (top-to-bottom display)
   if (is.factor(heatmap_data_ordered$species)) {
@@ -87,17 +65,18 @@ generate_correlation_heatmap <- function(correlation_results, output_file, confi
     ggplot2::geom_tile(color = "white", linewidth = 0.5) +
     ggplot2::geom_text(ggplot2::aes(label = label_text), size = 3, color = "black") +
     ggplot2::scale_fill_gradient2(
-      low = "#2166AC",
-      mid = "#FFFFBF",
-      high = "#D73027",
+      low = cpop_style(config)$div[[1]],
+      mid = cpop_style(config)$div[[2]],
+      high = cpop_style(config)$div[[3]],
       midpoint = 0,
       limits = c(-1, 1),
+      na.value = cpop_style(config)$neutral$missing,
       name = "Correlation\nCoefficient"
     ) +
     ggplot2::labs(
       title = "poiGS-Gene Correlation Coefficients Across Species (Neither-Zero Pairs Only)",
-      subtitle = "Within-species correlation between IGS and flanking gene frequencies\n(*, **, *** indicate p < 0.05, 0.01, 0.001)",
-      x = "Correlation Method",
+      subtitle = "Within-species Spearman r for gene vs neighbouring IGS\nStars: BH across species (*, **, *** for FDR p < 0.05, 0.01, 0.001)",
+      x = "Correlation method",
       y = "Species"
     ) +
     ggplot2::theme_minimal(base_size = 10) +
@@ -111,7 +90,7 @@ generate_correlation_heatmap <- function(correlation_results, output_file, confi
     )
   
   # Save plot
-  ggplot2::ggsave(
+  cpop_ggsave(
     filename = output_file,
     plot = p,
     width = 8,
@@ -148,39 +127,25 @@ generate_poigs_gene_regression_plot <- function(merged_data, correlation_results
     return(NULL)
   }
   
-  # Calculate overall correlation (across all species) - aligned with M05
-  overall_cor_pearson <- stats::cor.test(plot_data$poiGS_freq, plot_data$gene_freq_avg, 
-                                          method = "pearson")
-  overall_cor_spearman <- stats::cor.test(plot_data$poiGS_freq, plot_data$gene_freq_avg, 
-                                           method = "spearman")
-  
-  # Calculate linear regression: poiGS_freq = slope * gene_freq_avg + intercept
+  overall_cor_spearman <- stats::cor.test(plot_data$poiGS_freq, plot_data$gene_freq_avg,
+                                          method = "spearman")
   lm_fit <- stats::lm(poiGS_freq ~ gene_freq_avg, data = plot_data)
   slope <- stats::coef(lm_fit)[2]
   intercept <- stats::coef(lm_fit)[1]
-  r_squared <- summary(lm_fit)$r.squared
-  
-  # Create annotation text with Overall statistics (aligned with M05)
   anno_text <- sprintf(
-    "Overall Pearson r = %.3f (p %s)\nOverall Spearman rho = %.3f (p %s)\nRegression: poiGS = %.3f x gene_avg %s %.3f\nR^2 = %.3f\nn = %s poiGS-Gene pairs from %d species",
-    overall_cor_pearson$estimate,
-    ifelse(overall_cor_pearson$p.value < 0.001, "< 0.001", 
-           sprintf("= %.3f", overall_cor_pearson$p.value)),
+    "Overall Spearman rho = %.3f\nFitted line: poiGS = %.3f x gene_avg %s %.3f\nn = %s poiGS-Gene pairs from %d species",
     overall_cor_spearman$estimate,
-    ifelse(overall_cor_spearman$p.value < 0.001, "< 0.001", 
-           sprintf("= %.3f", overall_cor_spearman$p.value)),
     slope,
     ifelse(intercept >= 0, "+", ""),
     intercept,
-    r_squared,
     format(nrow(plot_data), big.mark = ","),
     length(unique(plot_data$species))
   )
   
   # Create scatter plot (aligned with M05: X=gene, Y=poiGS)
   p <- ggplot2::ggplot(plot_data, ggplot2::aes(x = gene_freq_avg, y = poiGS_freq)) +
-    ggplot2::geom_point(alpha = 0.3, size = 1.5, color = "#4DBBD5FF") +
-    ggplot2::geom_smooth(method = "lm", color = "#E64B35FF", fill = "#E64B3550", 
+    ggplot2::geom_point(alpha = 0.3, size = 1.5, color = cpop_style(config)$accent) +
+    ggplot2::geom_smooth(method = "lm", color = cpop_style(config)$observe, fill = cpop_style(config)$observe, 
                         linewidth = 1.2, alpha = 0.2) +
     ggplot2::annotate("text", x = Inf, y = Inf, 
                      label = anno_text,
@@ -200,29 +165,22 @@ generate_poigs_gene_regression_plot <- function(merged_data, correlation_results
       axis.title = ggplot2::element_text(face = "bold")
     )
   
-  ggplot2::ggsave(
+  cpop_ggsave(
     output_file, p,
     width = 10, height = 8, dpi = 300,
     device = cpopvar_pdf_device
   )
   log_message(sprintf("Saved regression plot: %s", basename(output_file)))
-  log_message(sprintf("  - Overall Pearson r = %.3f (p = %.2e)", 
-                     overall_cor_pearson$estimate, overall_cor_pearson$p.value))
-  log_message(sprintf("  - Overall Spearman rho = %.3f (p = %.2e)", 
-                     overall_cor_spearman$estimate, overall_cor_spearman$p.value))
-  log_message(sprintf("  - Regression equation: poiGS = %.3f x gene_avg %s %.3f (R^2 = %.3f)",
-                     slope, ifelse(intercept >= 0, "+", ""), intercept, r_squared))
-  
+  log_message(sprintf("  - Overall Spearman rho = %.3f", overall_cor_spearman$estimate))
+  log_message(sprintf("  - Fitted line: poiGS = %.3f x gene_avg %s %.3f",
+                     slope, ifelse(intercept >= 0, "+", ""), intercept))
+
   return(list(
     plot_file = output_file,
     regression_params = list(
       slope = slope,
       intercept = intercept,
-      r_squared = r_squared,
-      pearson_r = overall_cor_pearson$estimate,
-      pearson_p = overall_cor_pearson$p.value,
-      spearman_r = overall_cor_spearman$estimate,
-      spearman_p = overall_cor_spearman$p.value
+      spearman_r = overall_cor_spearman$estimate
     )
   ))
 }

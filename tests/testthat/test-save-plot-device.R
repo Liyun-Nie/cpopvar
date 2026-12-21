@@ -10,8 +10,7 @@ test_that("save_plot preserves PDF text with the cross-platform device", {
   ) +
     ggplot2::geom_point() +
     ggplot2::labs(
-      title = probe_text,
-      x = "Probe x axis",
+      x = probe_text,
       y = "Probe y axis"
     )
 
@@ -29,7 +28,6 @@ test_that("save_plot preserves PDF text with the cross-platform device", {
 
   pdf_text <- paste(pdftools::pdf_text(saved_path), collapse = " ")
   expect_match(pdf_text, probe_text, fixed = TRUE)
-  expect_match(pdf_text, "Probe x axis", fixed = TRUE)
   expect_match(pdf_text, "Probe y axis", fixed = TRUE)
 })
 

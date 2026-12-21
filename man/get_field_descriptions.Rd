@@ -7,12 +7,15 @@
 get_field_descriptions(file_type = "main_data")
 }
 \arguments{
-\item{file_type}{Type of file}
+\item{file_type}{One of \code{main_data}, \code{annotations}, \code{genome_regions},
+\code{group_info}, \code{species_order}, \code{gene_function_mapping}, or the legacy
+mapping types \code{cds_lengths} and \code{region_info}.}
 }
 \value{
-List of field descriptions
-get_field_descriptions
+Named list of field descriptions
 }
 \description{
-Get field descriptions for interactive help
+Field names and examples follow the packaged six-species tutorial
+(\code{cpopvar_example_data()} / table S1). Headers in a user's file may differ;
+map them on Input & QC.
 }

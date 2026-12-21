@@ -38,12 +38,12 @@ generate_distribution_histogram <- function(data, config, task_params) {
       get_color_palette(config, "distribution_histogram")
     }, error = function(e) {
       log_message(sprintf("Failed to get color palette: %s. Using default color.", e$message), level = "warning")
-      c("#3498db")  # Default blue color
+      cpop_style(config)$accent
     })
     
     # Ensure plot_colors is valid
     if (is.null(plot_colors) || length(plot_colors) == 0) {
-      plot_colors <- c("#3498db")  # Default blue color
+      plot_colors <- cpop_style(config)$accent
     }
     
     # Create histogram plot for frequency data
@@ -116,14 +116,7 @@ generate_distribution_histogram <- function(data, config, task_params) {
       ) +
       # Get theme from configuration with error handling
       {
-        theme_result <- tryCatch({
-          theme_name <- config$visualization_settings$theme_and_sizing$theme %||% "professional_light"
-          get_application_theme(theme_name)
-        }, error = function(e) {
-          log_message(sprintf("Failed to get application theme: %s. Using default theme.", e$message), level = "warning")
-          theme_minimal()  # Fallback theme
-        })
-        theme_result
+        cpop_plot_theme(config)
       } +
       ggplot2::theme(
         plot.title = ggplot2::element_text(hjust = 0.5, size = 14),

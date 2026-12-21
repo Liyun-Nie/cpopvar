@@ -91,7 +91,7 @@ generate_region_density_plot <- function(data, config, task_params) {
         x = "Variant Frequency (per kb)",
         y = "Density"
       ) +
-      get_application_theme(config) +
+      cpop_plot_theme(config) +
       ggplot2::theme(
         plot.title = ggplot2::element_text(hjust = 0.5, size = 16, face = "bold"),
         plot.subtitle = ggplot2::element_text(hjust = 0.5, size = 12, color = "gray40"),

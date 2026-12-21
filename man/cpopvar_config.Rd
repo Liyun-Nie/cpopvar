@@ -55,7 +55,10 @@ such as \code{group_info} and \code{species_order} must not be mapped.}
 into the config unchanged.}
 
 \item{output_settings}{Optional output settings list copied into the config
-unchanged.}
+unchanged. \code{generate_report = TRUE} also enables the \code{reporting} task.
+Summary-figure options go in \code{task_options}, e.g.
+\code{list(reporting = list(summary_figure = list(highlight_loci = "rps16")))};
+unknown keys and species-level factors are rejected during validation.}
 
 \item{...}{Must remain empty. Unknown arguments are rejected so module
 parameters cannot be flattened onto this constructor.}

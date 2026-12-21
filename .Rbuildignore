@@ -11,3 +11,7 @@
 ^LICENSE\.md$
 ^cran-comments\.md$
 ^man/figures/cpopvar_workflow
+^tests/testthat/_problems$
+^tests/testthat/testthat-problems\.rds$
+^(.*/)?\.gitkeep$
+^README\.zh-CN\.md$
